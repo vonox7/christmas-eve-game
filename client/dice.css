@@ -1,0 +1,47 @@
+/* A drawn die for TV and phones: ivory body, dark pips, the single pip red. Size = font size. */
+.d6 {
+  display: inline-grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: .05em;
+  width: 1em; height: 1em; padding: .15em; box-sizing: border-box; border-radius: .2em; vertical-align: middle;
+  background: linear-gradient(160deg, #fffdf6, #f1e6cf); color: #2a1a05;
+  box-shadow: inset 0 -.06em 0 rgba(0, 0, 0, .14), inset 0 .03em 0 #fff, 0 .05em .14em rgba(0, 0, 0, .35);
+}
+.d6 i { border-radius: 50%; }
+.d6 i.on { background: currentColor; box-shadow: inset 0 .02em .03em rgba(0, 0, 0, .5); }
+.d6.f1 i.on { background: #b2362b; transform: scale(1.35); }
+
+/* The 3D die: six faces with slightly rounded corners. */
+.die3 { --from: -2.2em; position: relative; display: inline-block; width: 1em; height: 1em; perspective: 4.5em; vertical-align: middle; }
+.die3 .cube { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(var(--x)) rotateY(var(--y)); }
+.die3 .cube > .d6 { position: absolute; inset: 0; border-radius: .1em; backface-visibility: hidden; }
+.die3 .shade { position: absolute; left: .05em; right: .05em; bottom: -.2em; height: .2em; border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, .42), transparent); }
+
+/* Waiting to be rolled: tumbles slowly in place. */
+.die3.spin .cube { animation: die3-spin 4s linear infinite; }
+@keyframes die3-spin {
+  from { transform: rotateX(-25deg) rotateY(0deg) rotateZ(0deg); }
+  to { transform: rotateX(335deg) rotateY(720deg) rotateZ(360deg); }
+}
+
+/* Thrown: rolls in along the table from one side (--from), hops over its edges, slows down and lands on its face. */
+.die3.throw { animation: die3-throw 1.4s cubic-bezier(.25, .6, .3, 1) var(--d) both; }
+.die3.throw .cube { animation: die3-roll 1.4s cubic-bezier(.2, .55, .2, 1) var(--d) both; }
+.die3.throw .shade { animation: die3-shade 1.4s ease-out var(--d) both; }
+@keyframes die3-roll {
+  from { transform: rotateX(calc(var(--x) + var(--sx))) rotateY(calc(var(--y) + var(--sy))) rotateZ(160deg); }
+  to { transform: rotateX(var(--x)) rotateY(var(--y)) rotateZ(0deg); }
+}
+@keyframes die3-throw {
+  0% { transform: translate(var(--from), -.12em); opacity: 0; }
+  10% { opacity: 1; }
+  30% { transform: translate(calc(var(--from) * .55), 0); }
+  48% { transform: translate(calc(var(--from) * .25), -.14em); }
+  66% { transform: translate(calc(var(--from) * .06), 0); }
+  80% { transform: translate(calc(var(--from) * .02), -.04em); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes die3-shade { 0% { opacity: 0; transform: scale(.5); } 40%, 76% { opacity: 1; transform: none; } 58% { opacity: .5; transform: scale(.8); } 100% { opacity: 1; transform: none; } }
+
+/* With two dice, the one that does not count steps back once both have landed. */
+.die3.throw.dim { animation: die3-throw 1.4s cubic-bezier(.25, .6, .3, 1) var(--d) both, die3-dim .5s ease calc(var(--d) + 1.6s) forwards; }
+@keyframes die3-dim { to { opacity: var(--dim, .35); transform: scale(.82); } }
+.die3 .cube > .d6 { box-shadow: inset 0 0 0 .012em rgba(120, 90, 40, .25), inset 0 0 .12em rgba(120, 90, 40, .18); }

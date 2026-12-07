@@ -10,10 +10,10 @@ import { chime, initAudio, songRecording, tts, type VoiceKind } from "./audio.ts
 import { Diorama } from "./diorama.ts";
 import { MOODS } from "../server/content/moods.ts";
 import { DEMO, runDemo } from "./demo.ts";
-import { connect, DIE, esc, medallion, type Connection, ROLE_COLORS } from "./net.ts";
-import { donkeyIcon, hideouts, sheepFlock } from "./scene.ts";
+import { connect, cubeHtml, esc, medallion, type Connection, ROLE_COLORS } from "./net.ts";
+import { donkeyIcon, herdField, sheepFlock } from "./scene.ts";
 import { ARROWS } from "../server/content/challenges.ts";
-import type { ClientPlayer, ClientState, Current, TaskView } from "./types.ts";
+import type { ClientPlayer, ClientState, Current, Herd, TaskView } from "./types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const stage = $("#stage"), strip = $("#strip"), chapter = $("#chapter"), overlay = $("#overlay-scene"), statusLine = $("#status");
@@ -99,20 +99,62 @@ function renderStrip(s: ClientState) {
 
 // ------------------------------------------------------------------ stage
 /** Replaces the stage content; keeps the card element (and its entry animation) for the same step. */
+let stageHtml = "";
 function show(key: string, cls: string, html: string) {
   const el = stage.firstElementChild as HTMLElement | null;
   if (el && el.dataset.k === key) {
     el.className = cls;
-    el.innerHTML = html;
+    // Unchanged content stays as it is, so running animations (dice) do not start over.
+    if (html !== stageHtml) el.innerHTML = html;
+    stageHtml = html;
     return;
   }
   stage.innerHTML = `<div class="${cls}" data-k="${esc(key)}">${html}</div>`;
+  stageHtml = html;
+}
+
+/** Moves the sheep on the herding field to their current state; a fetched sheep makes the dog bark. */
+function syncHerd(h: Herd) {
+  h.sheep.forEach((x, i) => {
+    const el = overlay.querySelector<SVGGElement>(`#hs${i}`);
+    if (!el || el.dataset.state === x.state) return;
+    if (x.state === "back") {
+      const bark = overlay.querySelector<SVGTextElement>(`#bark${x.side}`);
+      bark?.classList.remove("on");
+      void bark?.getBoundingClientRect();
+      bark?.classList.add("on");
+    }
+    // Mid-escape the sheep is moved by an animation: hold it where it is, then let the new state's
+    // transition take it from there (back to the pen, or off the field).
+    const fleeing = el.dataset.state === "run";
+    if (fleeing) {
+      el.style.transform = getComputedStyle(el).transform;
+      el.style.animation = "none";
+      void el.getBoundingClientRect();
+    }
+    el.dataset.state = x.state;
+    if (fleeing) el.style.transform = el.style.animation = "";
+  });
+  // The side a sheep is running to lights up, so its guard knows it is their turn.
+  h.sides.forEach((_, side) => overlay.querySelector(`#side${side}`)?.classList.toggle("alert", h.sheep.some((x) => x.side === side && x.state === "run")));
+}
+
+/** Long names: the side labels shrink until they fit on the field. */
+function fitHerdLabels() {
+  overlay.querySelectorAll<SVGTextElement>(".lbl.side").forEach((el) => {
+    const max = el.id === "side0" || el.id === "side1" ? 760 : 1700;
+    const w = el.getBBox().width;
+    if (w > max) el.style.fontSize = `${Math.floor(44 * max / w)}px`;
+  });
 }
 
 function setOverlay(key: string, html: string) {
   if (overlay.dataset.k === key) return;
   overlay.dataset.k = key;
   overlay.innerHTML = html;
+  // Herding has a field of its own that covers the scene, and needs the whole screen.
+  document.body.classList.toggle("herding", key.startsWith("herd"));
+  if (key.startsWith("herd")) fitHerdLabels();
 }
 
 function renderStage(s: ClientState) {
@@ -121,7 +163,12 @@ function renderStage(s: ClientState) {
   diorama.setDim(c.kind === "title" || c.kind === "lobby" ? 1 : 0.8);
   const t = c.kind === "task" ? c : c.kind === "say" ? s.lastTask : null;
   if (t?.control === "guess" && t.sheep) setOverlay(`sheep${t.id}`, sheepFlock(t.sheep, !t.result));
-  else if (t?.control === "find") setOverlay(`find${t.id}${t.result ? "r" : ""}`, hideouts(t.options ?? [], t.result ? t.answer : undefined));
+  else if (t?.control === "herd" && t.herd) {
+    const h = t.herd;
+    const guards = h.sides.map((_, side) => t.assignees.filter((id) => h.guard[id] === side).map((id) => P[id]?.name ?? ""));
+    setOverlay(`herd${t.id}`, herdField(h.sheep.map((x) => x.side), guards, h.runRealMs));
+    syncHerd(h);
+  }
   else setOverlay("", "");
 
   switch (c.kind) {
@@ -179,7 +226,9 @@ function diceHtml(c: Extract<Current, { kind: "dice" }>) {
       <div class="verdict ok">Das klappt sicher!</div>`;
   }
   const counted = c.roll.mode === "adv" ? Math.max(...c.dice) : c.roll.mode === "dis" ? Math.min(...c.dice) : c.dice[0];
-  const faces = c.dice.map((d, i) => `<span class="die ${c.dice.length > 1 && d !== counted ? "dim" : ""}" style="animation-delay:${i * 0.15}s">${DIE[d]}</span>`).join("");
+  // With two dice only one counts (the first one with that value).
+  const keep = c.dice.indexOf(counted);
+  const faces = c.dice.map((d, i) => cubeHtml(d, c.dice.length > 1 && i !== keep ? "dim" : "", i * 0.15, i)).join("");
   return `<div class="who-row">${who}</div><p class="prompt">${esc(c.prompt)}</p>
     <div class="dice-row">${faces}</div>
     <div class="sum">${c.roll.mode === "adv" ? "Der bessere Würfel zählt" : c.roll.mode === "dis" ? "Der schlechtere Würfel zählt" : "Gewürfelt"}: <b>${counted}</b>${c.roll.bonus ? ` + ${c.roll.bonus} = <b>${c.value}</b>` : ""} · gebraucht: ${c.roll.need} oder mehr</div>
@@ -248,7 +297,7 @@ function renderTask(c: TaskView) {
     case "item":
       return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="sub">Würfeln, oder ein passendes Ding einsetzen: ${esc((c.options ?? []).slice(1).join(", "))}</div>`);
     case "roll":
-      return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="dice-row wait"><span class="die">🎲</span></div><div class="sub">${esc(actor?.name ?? "")} würfelt am Handy.</div>`);
+      return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="dice-row">${cubeHtml(null)}</div><div class="sub">${esc(actor?.name ?? "")} würfelt am Handy.</div>`);
     case "gift":
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p><div class="row">${c.assignees.map((id) => P[id] && medallion(P[id], c.done.includes(id) ? "done big" : "big")).join("")}</div><div class="sub">Jeder sucht am Handy aus, was er dem Kind schenkt.</div>${wait}`);
     case "beat": {
@@ -266,8 +315,11 @@ function renderTask(c: TaskView) {
     case "guess":
       if (c.sheep) return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict ? `${verdict}<div class="sub">Es waren ${c.answer} Schafe.</div>` : `<div class="sub">${c.done.length} von ${c.assignees.length} haben gezählt</div>`}`);
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p><div class="answer-big">${c.result?.answer ?? "?"}</div>${c.result ? taskResultHtml(c) : wait}`);
-    case "find":
-      return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict || `<div class="sub">${c.clues ? "Jeder hat am Handy einen Hinweis. Lest sie vor! · " : ""}Tippt am Handy die Nummer · ${c.done.length} von ${c.assignees.length}</div>`}`);
+    case "herd": {
+      const h = c.herd!;
+      const back = h.sheep.filter((x) => x.state === "back").length, gone = h.sheep.filter((x) => x.state === "gone").length;
+      return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict}<div class="sub">Zurückgeholt: <b>${back}</b> · Entwischt: <b>${gone}</b> (höchstens ${h.allowed})</div>`);
+    }
   }
 }
 

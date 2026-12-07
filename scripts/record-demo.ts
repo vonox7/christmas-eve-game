@@ -19,7 +19,10 @@ const clone = (s: ClientState): ClientState => structuredClone(s);
 function keyOf(s: ClientState): string {
   const c = s.current;
   switch (c.kind) {
-    case "task": return `task-${c.control}${c.attempt && c.attempt > 1 ? "-retry" : ""}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
+    case "task":
+      // Herding: sheep running, then some fetched back.
+      if (c.control === "herd" && !c.result) return `task-herd${c.herd!.sheep.some((x) => x.state === "back") ? "-fetched" : c.herd!.sheep.some((x) => x.state === "run") ? "-running" : ""}`;
+      return `task-${c.control}${c.attempt && c.attempt > 1 ? "-retry" : ""}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
     case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}`;
     case "dice": return `dice${c.item ? "-item" : c.dice.length > 1 ? "-two" : ""}-${c.success ? "success" : "fail"}`;
     default: return s.phase === "end" ? `end-${c.kind}` : c.kind;
@@ -44,7 +47,11 @@ function youFor(s: ClientState): string | null {
 function keep(key: string, s: ClientState, you = youFor(s)) {
   if (seen.has(key)) return;
   seen.add(key);
-  entries.push({ key, state: clone(s), you });
+  const state = clone(s);
+  // The recording runs fast; the herding field in the demo moves at the real game's speed.
+  const h = state.current.kind === "task" ? state.current.herd : undefined;
+  if (h) Object.assign(h, { runRealMs: h.runMs, restRealMs: h.restMs });
+  entries.push({ key, state, you });
 }
 
 let started = false;

@@ -112,7 +112,7 @@ export type StoryNode =
   | Base & { kind: "blessings"; next: string }
   | Base & { kind: "end" };
 
-export type ChallengeKey = "candles" | "donkey" | "password" | "lostSheep" | "sheepCount" | "choir" | "lantern" | "starPath";
+export type ChallengeKey = "candles" | "donkey" | "password" | "herding" | "sheepCount" | "choir" | "lantern" | "starPath";
 
 /** One person in the story state. */
 export interface Member {

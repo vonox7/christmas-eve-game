@@ -221,11 +221,7 @@ body.title-shown #chapter { opacity: 0; }
 .rollinfo b { width: 100%; text-align: center; font-size: calc(var(--u) * 2.6); color: var(--ink); }
 .rollinfo span { background: #fff2c8; border-radius: 99px; padding: calc(var(--u) * .3) calc(var(--u) * 1.2); }
 .dice { text-align: center; }
-.dice-row { display: flex; justify-content: center; gap: calc(var(--u) * 3); margin: calc(var(--u) * 1) 0; }
-.die { font-size: calc(var(--u) * 14); line-height: 1; color: #2a1a05; display: inline-block; animation: tumble .9s cubic-bezier(.2, 1.4, .4, 1) both; }
-.die.dim { opacity: .3; }
-.dice-row.wait .die { animation: wobble 1.4s ease-in-out infinite; }
-@keyframes tumble { 0% { transform: translateY(-40%) rotate(-280deg) scale(.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.dice-row { display: flex; justify-content: center; align-items: center; gap: calc(var(--u) * 3); margin: calc(var(--u) * 2.4) 0 calc(var(--u) * 3); font-size: calc(var(--u) * 10); line-height: 1; }
 .dice .sum { font: 600 calc(var(--u) * 2.6) var(--sans); color: var(--ink-soft); }
 .dice .sum b { color: var(--ink); font-size: calc(var(--u) * 3.4); }
 .dice .used { font: 600 calc(var(--u) * 3) var(--serif); margin: calc(var(--u) * 1) 0; }
@@ -244,4 +240,44 @@ body.title-shown #chapter { opacity: 0; }
 .tagx { display: inline-block; font: 800 calc(var(--u) * 1.4) var(--sans); letter-spacing: .05em; text-transform: uppercase; background: var(--night); color: var(--gold); border-radius: calc(var(--u) * .6); padding: calc(var(--u) * .2) calc(var(--u) * .8); margin-right: calc(var(--u) * 1); vertical-align: middle; }
 /* a player's own sentence */
 .caption.own .say { font-family: var(--serif); font-size: calc(var(--u) * 3.6); text-align: center; }
-@keyframes wobble { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+
+/* herding: a field of its own over the scene; sheep run from the pen to their side, the dog brings them back */
+body.herding #strip { display: none; }
+body.herding #overlay-scene { background: linear-gradient(#0a1330 30%, #2f5934 70%); }
+.overlay-svg.herd .lbl.side { font-size: 44px; transition: fill .3s; }
+.overlay-svg.herd .lbl.side .arrow { font-size: 1.4em; }
+.overlay-svg.herd .lbl.side.alert { fill: var(--gold); animation: alert .6s ease-in-out infinite alternate; }
+@keyframes alert { to { fill: #fff6df; } }
+.overlay-svg .hs { transform: translate(var(--px), var(--py)); transition: transform 1.2s cubic-bezier(.3, .6, .4, 1), opacity .5s; }
+.overlay-svg .hs[data-state="run"] { transform: translate(var(--ex), var(--ey)) scale(var(--es)); animation: flee var(--run) both; }
+@keyframes flee {
+  0%, 10% { transform: translate(var(--px), var(--py)); animation-timing-function: ease-in-out; }
+  28% { transform: translate(var(--ax), var(--ay)); animation-timing-function: ease-out; }
+  34% { transform: translate(var(--jx), var(--jy)); animation-timing-function: ease-in; }
+  40% { transform: translate(var(--cx), var(--cy)); animation-timing-function: ease-in-out; }
+  66%, 76% { transform: translate(var(--bx), var(--by)) scale(var(--bs)); animation-timing-function: ease-in-out; }
+  100% { transform: translate(var(--ex), var(--ey)) scale(var(--es)); }
+}
+.overlay-svg .hs[data-state="gone"] { transform: translate(var(--ox), var(--oy)) scale(var(--es)); opacity: 0; transition: transform 1.1s cubic-bezier(.4, 0, 1, 1), opacity 1.1s ease-in; }
+/* in the pen: a slow sway, each sheep at its own time */
+.overlay-svg .hs .bob { animation: graze 4s ease-in-out calc(var(--i) * -.37s) infinite alternate; }
+@keyframes graze { from { transform: rotate(-.6deg); } to { transform: rotate(.6deg); } }
+/* running (and hopping back): gallop with swinging legs, the shadow stays on the ground */
+.overlay-svg .hs[data-state="run"] .bob, .overlay-svg .hs[data-state="gone"] .bob { animation: gallop .42s ease-in-out infinite; }
+.overlay-svg .hs[data-state="back"] .bob { animation: gallop .4s ease-in-out 3; }
+.overlay-svg .hs[data-state="run"] .shadow, .overlay-svg .hs[data-state="gone"] .shadow { animation: hop-shadow .42s ease-in-out infinite; }
+.overlay-svg .hs[data-state="back"] .shadow { animation: hop-shadow .4s ease-in-out 3; }
+.overlay-svg .hs[data-state="run"] .la, .overlay-svg .hs[data-state="gone"] .la, .overlay-svg .hs[data-state="back"] .la { animation: legs .21s ease-in-out infinite alternate; }
+.overlay-svg .hs[data-state="run"] .lb, .overlay-svg .hs[data-state="gone"] .lb, .overlay-svg .hs[data-state="back"] .lb { animation: legs .21s ease-in-out -.21s infinite alternate; }
+.overlay-svg .la rect, .overlay-svg .lb rect { transform-box: fill-box; transform-origin: 50% 0; }
+.overlay-svg .la, .overlay-svg .lb { transform-box: fill-box; }
+.overlay-svg .hs .shadow { transform-box: fill-box; transform-origin: center; }
+@keyframes gallop { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-7px) rotate(-1.5deg); } }
+.overlay-svg .ws .eye-open { display: none; }
+.overlay-svg .hs[data-state="run"] .eye-open, .overlay-svg .hs[data-state="gone"] .eye-open { display: inline; }
+.overlay-svg .hs[data-state="run"] .eye-calm, .overlay-svg .hs[data-state="gone"] .eye-calm { display: none; }
+@keyframes hop-shadow { 0%, 100% { transform: scale(1); opacity: .3; } 50% { transform: scale(.88); opacity: .22; } }
+@keyframes legs { from { transform: skewX(-16deg); } to { transform: skewX(16deg); } }
+.overlay-svg .bark { fill: #ffd87e; font: 800 56px var(--display); text-anchor: middle; paint-order: stroke; stroke: #2a1a05; stroke-width: 9px; opacity: 0; }
+.overlay-svg .bark.on { animation: bark .9s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes bark { 0% { opacity: 0; transform: scale(.4); } 20% { opacity: 1; transform: scale(1.15); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: translateY(-20px); } }

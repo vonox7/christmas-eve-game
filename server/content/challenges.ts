@@ -41,13 +41,14 @@ export const CHALLENGES = {
     rescue: "Die Tür geht trotzdem auf. „Ach, kommt halt herein. Bei dieser Kälte frage ich nicht so genau.“",
     success: ["„Richtig!“, ruft es von drinnen, und der Riegel wird zurückgeschoben.", "Das stimmt! Die Tür öffnet sich einen Spalt."],
   },
-  lostSheep: {
+  herding: {
+    intro: "Jeder von euch passt auf eine Seite der Weide auf, das steht auf eurem Handy. Läuft ein Schaf zu eurer Seite, tippt schnell auf den Hund! Höchstens zwei Schafe dürfen entwischen.",
     fail: [
-      "Dort ist kein Schaf, nur ein verdutzter Igel. Hört noch einmal genau auf eure Hinweise und redet miteinander!",
-      "Wieder leer! Aber jetzt hat jeder einen neuen Hinweis bekommen. Sagt sie laut!",
+      "Da sind zu viele Schafe in die Nacht entwischt. Der Hirte pfeift sie zurück. Noch einmal, schaut gut auf den Fernseher!",
+      "Wieder zu viele! Die Schafe finden das sehr lustig. Ein letztes Mal, gut aufpassen!",
     ],
-    rescue: "Da blökt es plötzlich ganz laut. Das Schaf kommt von selbst heraus, es hatte genug vom Verstecken.",
-    success: ["Gefunden! Das Schaf ist sehr erleichtert und ein bisschen beleidigt.", "Da ist es! Das Schaf wird sofort ins Warme gebracht."],
+    rescue: "Der alte Hirtenhund seufzt, dreht eine große Runde und bringt alle Schafe ganz allein zurück.",
+    success: ["Die Herde ist beisammen! Die Hirten staunen, was für gute Hunde ihr habt.", "Alle wieder im Pferch! Ihr seid echte Hirten."],
   },
   sheepCount: {
     intro: "Zählt die Schafe auf dem Fernseher! Aber Achtung, sie laufen herum. Wer am Ende höchstens eins daneben liegt, hat gut gezählt.",
@@ -86,7 +87,6 @@ export const CHALLENGES = {
 export type ChallengeId = keyof typeof CHALLENGES;
 
 /** Where the lost sheep can hide (the TV numbers them 1 to 6). */
-export const HIDING_PLACES = ["Hinter dem Busch", "Am Brunnen", "Unter dem Olivenbaum", "Hinter dem Felsen", "Beim Lagerfeuer", "Im Heuhaufen"];
 
 /** Steps of the star path: twice as long as it used to be, a little shorter for two. */
 export function starPathLength(players: number) {
@@ -104,26 +104,5 @@ export const PASSWORDS = [
 export const DIRECTIONS = ["Links", "Geradeaus", "Rechts"];
 export const ARROWS = ["←", "↑", "→"];
 
-/** "Hinter dem Busch" → "Nicht hinter dem Busch." */
-export function notThere(place: string): string {
-  const p = place.trim().replace(/[.!]+$/, "");
-  return `Nicht ${p[0].toLowerCase()}${p.slice(1)}.`;
-}
-
-/**
- * Splits hints about the hiding place among the players: every hint rules out one wrong place.
- * The first try leaves two places open, so the group has to talk; later tries rule out all but one.
- */
-export function sheepClues(places: string[], answer: number, playerIds: string[], attempt: number, order: number[]): Record<string, string[]> {
-  const wrong = order.filter((i) => i !== answer && i < places.length);
-  const shown = attempt === 1 ? wrong.slice(0, Math.max(1, wrong.length - 1)) : wrong;
-  const out: Record<string, string[]> = Object.fromEntries(playerIds.map((id) => [id, [] as string[]]));
-  // Round robin; with more players than hints, hints are shared.
-  const n = Math.max(shown.length, playerIds.length);
-  for (let k = 0; k < n; k++) {
-    const id = playerIds[k % playerIds.length];
-    const hint = notThere(places[shown[k % shown.length]]);
-    if (!out[id].includes(hint)) out[id].push(hint);
-  }
-  return out;
-}
+/** Sides of the field for the herding game, in the order they are handed out. */
+export const HERD_SIDES = ["Links", "Rechts", "Hinten", "Vorne"];

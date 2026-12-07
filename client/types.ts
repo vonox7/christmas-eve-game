@@ -1,6 +1,6 @@
 // State the server sends to TV and phones (see server/app.ts view()).
-import type { Current, RollInfo, TaskView } from "../server/engine/types.ts";
-export type { Current, RollInfo, TaskView };
+import type { Current, Herd, RollInfo, TaskView } from "../server/engine/types.ts";
+export type { Current, Herd, RollInfo, TaskView };
 
 export interface ClientTrait { id: string; name: string; sub: string; good: string; bad: string }
 

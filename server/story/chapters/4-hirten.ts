@@ -38,14 +38,14 @@ export const chapter4: StoryNode[] = [
     ] },
   ] },
   { id: "c4.search", kind: "say", next: "c4.find", lines: [
-    G("Das schwarze Schaf hat sich versteckt! Jeder von euch hat am Handy einen Hinweis, wo es nicht ist. Lest eure Hinweise laut vor und einigt euch!"),
+    G("Plötzlich werden die Schafe unruhig. Irgendetwas liegt heute Nacht in der Luft, und sie wollen alle auf einmal davon!"),
   ] },
-  { id: "c4.find", kind: "challenge", challenge: "lostSheep", success: "c4.found", fail: "c4.found_late" },
+  { id: "c4.find", kind: "challenge", challenge: "herding", success: "c4.found", fail: "c4.found_late" },
   { id: "c4.found", kind: "say", next: "c4.jakob", lines: [
-    N("Das Schaf ist wohlauf. Gleich darauf kommt ein kleiner Hirtenbub angelaufen, ganz außer Atem. Es ist seines."),
+    N("Alle Schafe sind wieder im Pferch, und eines ist sogar zu viel: ein kleines schwarzes. Da kommt ein Hirtenbub angelaufen, ganz außer Atem. Es ist seines, und ihr habt es für ihn eingefangen."),
   ] },
   { id: "c4.found_late", kind: "say", next: "c4.jakob", lines: [
-    N("Erst nach langem Suchen ist das Schaf wieder da. Ein kleiner Hirtenbub drückt es an sich und weint vor Erleichterung."),
+    N("Der alte Hund bringt alle Schafe zurück, und eines zu viel: ein kleines schwarzes. Ein Hirtenbub kommt angelaufen und drückt es an sich. Es ist seines."),
   ] },
   { id: "c4.jakob", kind: "vote", prompt: "Der kleine Jakob ist traurig. Was tut ihr?", lines: [
     C(JAKOB, "Danke! Aber mein Gatter ist kaputt, und meine Flöte hab ich auch verloren. Jetzt laufen mir die Schafe immer davon."),

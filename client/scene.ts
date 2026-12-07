@@ -1,6 +1,6 @@
 // Schattenbox: layered paper-cut scenes as SVG shapes. The diorama (diorama.ts) paints each
 // layer once into a picture and shows the pictures at different depths; sheepFlock() and
-// hideouts() are flat task overlays. Each station has its own palette.
+// herdField() are flat task overlays. Each station has its own palette.
 export const W = 1920, H = 1080;
 
 export interface Palette { sky: [string, string]; far: string; mid: string; near: string; glow: string; stars: boolean }
@@ -179,41 +179,116 @@ export function sheepFlock(n: number, moving = false): string {
     let x = 0, y = 0, tries = 0;
     do {
       x = 140 + r() * (W - 280);
-      y = 560 + r() * 420;
+      // Above the player strip at the bottom of the TV, so every sheep can be counted.
+      y = 540 + r() * 260;
       tries++;
     } while (tries < 60 && placed.some(([a, b]) => Math.abs(a - x) < 110 && Math.abs(b - y) < 70));
     placed.push([x, y]);
-    const s = 0.75 + (y - 560) / 420 * 0.6;
+    const s = 0.75 + (y - 540) / 260 * 0.5;
     const flip = r() > 0.5 ? 1 : -1;
     // Each sheep strolls a bit in the direction it faces, then back, at its own pace.
     const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (90 + r() * 240))}px;--dy:${Math.round((r() - 0.5) * 60)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
-    out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s">${sheep(x, y, s, flip)}</g></g>`;
+    out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s"><g transform="translate(${Math.round(x)} ${Math.round(y)}) scale(${s.toFixed(2)})">${woolSheep(flip)}</g></g></g>`;
   }
-  return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice"><g fill="#f4efe2" stroke="#2a2a2a" stroke-width="2.5">${out}</g></svg>`;
+  return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${WOOL_DEFS}${out}</svg>`;
 }
 
-/** Six numbered hiding places across the field; reveal shows the sheep. */
-export function hideouts(options: string[], reveal?: number): string {
-  const spots: [number, number][] = [[300, 560], [760, 520], [1180, 560], [1620, 540], [520, 860], [1400, 860]];
-  const shapes: ((x: number, y: number) => string)[] = [
-    (x, y) => `<path d="M${x - 110} ${y + 40} q20 -110 110 -120 q90 10 110 120z"/>`,
-    (x, y) => `<rect x="${x - 30}" y="${y - 120}" width="60" height="160" rx="8"/><circle cx="${x}" cy="${y - 150}" r="90"/>`,
-    (x, y) => `<path d="M${x - 130} ${y + 40} l40 -100 l60 30 l50 -70 l60 140z"/>`,
-    (x, y) => `<ellipse cx="${x}" cy="${y}" rx="130" ry="70"/>`,
-    (x, y) => `<path d="M${x - 120} ${y + 40} q0 -80 60 -80 q20 -50 70 -20 q60 -10 70 50 q40 20 40 50z"/>`,
-    (x, y) => `<rect x="${x - 110}" y="${y - 70}" width="220" height="110" rx="14"/>`,
-  ];
-  let out = "";
-  options.slice(0, 6).forEach((label, i) => {
-    const [x, y] = spots[i];
-    const found = reveal === i;
-    out += `<g class="spot ${found ? "found" : reveal !== undefined ? "miss" : ""}">
-      ${found ? `<g fill="#f4efe2" stroke="#2a2a2a" stroke-width="3" class="pop">${sheep(x + 60, y - 30, 1.3)}</g>` : ""}
-      <g class="hide" fill="#1c2f2a">${shapes[i](x, y)}</g>
-      <circle cx="${x}" cy="${y - 10}" r="46" class="num-bg"/><text x="${x}" y="${y + 8}" class="num">${i + 1}</text>
-      <text x="${x}" y="${y + 92}" class="lbl">${String(label).replace(/[<&]/g, "")}</text></g>`;
+/** Shared gradients for the drawn sheep: each wool puff is lit from the upper left. */
+export const WOOL_DEFS = `<defs><radialGradient id="wool" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fffdf6"/><stop offset=".6" stop-color="#f1e8d6"/><stop offset="1" stop-color="#d9ccb2"/></radialGradient></defs>`;
+
+/**
+ * A drawn sheep for the task overlays (needs WOOL_DEFS in the same SVG): a woolly body of puffs
+ * with one outline around all of them, dark face and legs. Stands at the origin, faces right
+ * (flip -1: left), about 115 wide and 90 tall. The two leg pairs (.la, .lb) swing when it runs.
+ */
+export function woolSheep(flip = 1): string {
+  const puffs: [number, number, number][] = [[-32, -52, 17], [-16, -66, 19], [6, -70, 19], [26, -62, 17], [-22, -40, 19], [2, -42, 22], [24, -42, 18], [-47, -56, 8]];
+  const circles = (extra: string) => puffs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"${extra}/>`).join("");
+  const leg = (x: number, c: string) => `<rect x="${x - 4}" y="-34" width="8" height="34" rx="4" fill="${c}"/>`;
+  // The face looks at the viewer: ears out to the sides, a tuft of wool on top, a light muzzle.
+  const eyes = [-5, 5].map((x) => `<path class="eye-calm" d="M${x - 3} -2 Q${x} 1 ${x + 3} -2" fill="none" stroke="#f6efe2" stroke-width="1.7" stroke-linecap="round"/>`
+    + `<g class="eye-open"><circle cx="${x}" cy="-2" r="2.9" fill="#f6efe2"/><circle cx="${x}" cy="-1.6" r="1.8" fill="#140f0c"/><circle cx="${x + .7}" cy="-2.4" r=".6" fill="#fff"/></g>`).join("");
+  const head = `<g transform="translate(47 -60) rotate(6)">`
+    + `<ellipse cx="-14" cy="-5" rx="9" ry="4" fill="#2b221d" stroke="#1c1512" stroke-width="2.5" transform="rotate(22 -14 -5)"/>`
+    + `<ellipse cx="14" cy="-5" rx="9" ry="4" fill="#2b221d" stroke="#1c1512" stroke-width="2.5" transform="rotate(-22 14 -5)"/>`
+    + `<path d="M0 -14 C9 -14 12 -7 11.5 1 C11 10 6 16 0 16 C-6 16 -11 10 -11.5 1 C-12 -7 -9 -14 0 -14Z" fill="#3a2f29" stroke="#1c1512" stroke-width="3"/>`
+    + `<ellipse cx="0" cy="10" rx="6" ry="4" fill="#4d4038"/><circle cx="-2" cy="9.6" r=".9" fill="#1c1512"/><circle cx="2" cy="9.6" r=".9" fill="#1c1512"/>`
+    + eyes
+    + `<circle cx="-5" cy="-13" r="6" fill="url(#wool)"/><circle cx="3" cy="-15" r="6.5" fill="url(#wool)"/><circle cx="8.5" cy="-11" r="4.8" fill="url(#wool)"/></g>`;
+  return `<g class="ws" transform="scale(${flip} 1)">`
+    + `<g class="lb">${leg(-30, "#2b221d")}${leg(18, "#2b221d")}</g>`
+    + `<g class="la">${leg(-20, "#3a2f29")}${leg(28, "#3a2f29")}</g>`
+    + `<g stroke="#2e2620" stroke-width="7">${circles("")}</g><g fill="url(#wool)">${circles("")}</g>`
+    + head + `</g>`;
+}
+
+/**
+ * The herding field: a night meadow of its own with a fenced pen in the middle and ten sheep;
+ * an arrow and the names of who guards it at each side. Each sheep is a group whose data-state
+ * (wait, run, back, gone) the TV switches; the CSS moves it from the pen to its side and back
+ * (tv.css, .hs).
+ */
+export function herdField(sheepSides: number[], guards: string[][], runRealMs: number): string {
+  const ARROW = ["←", "→", "↑", "↓"];
+  const label: [number, number, string][] = [[36, 560, "start"], [1884, 560, "end"], [960, 380, "middle"], [960, 1056, "middle"]];
+  const bark: [number, number][] = [[330, 640], [1590, 640], [1220, 470], [1220, 930]];
+  const r = rng(77);
+  const cx = 960, cy = 690, rx = 340, ry = 122;
+  // Sky, far hills and the meadow.
+  let bg = `<rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+  for (let i = 0; i < 40; i++) bg += `<circle cx="${Math.round(r() * W)}" cy="${Math.round(r() * 280)}" r="${(1 + r() * 2).toFixed(1)}" fill="#fff6d8" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
+  bg += `<g fill="#152a20">${hills(330, 45, 9, 6)}</g><rect y="340" width="${W}" height="${H - 340}" fill="url(#meadow)"/>`;
+  for (let i = 0; i < 70; i++) {
+    const x = Math.round(r() * W), y = Math.round(350 + r() * 720), k = 0.6 + (y - 350) / 720;
+    bg += `<path d="M${x - 9 * k} ${y} l${4 * k} ${-14 * k} M${x} ${y} l0 ${-18 * k} M${x + 9 * k} ${y} l${-4 * k} ${-14 * k}" stroke="#4d7d4a" stroke-width="${(2.5 * k).toFixed(1)}" stroke-linecap="round" opacity=".7"/>`;
+  }
+  // The pen: trampled ground, then a wooden fence whose front half is drawn over the sheep.
+  bg += `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#4b4a2c" opacity=".55"/>`;
+  const fence = (front: boolean) => {
+    const sweep = front ? 0 : 1; // left to right over the top (back) or the bottom (front)
+    let g = "";
+    for (const lift of [20, 40]) g += `<path d="M${cx - rx} ${cy - lift} A${rx} ${ry} 0 0 ${sweep} ${cx + rx} ${cy - lift}" fill="none" stroke="#7a5532" stroke-width="7" stroke-linecap="round"/>`;
+    for (let a = 0; a < 360; a += 20) {
+      const sin = Math.sin(a * Math.PI / 180);
+      if ((sin > 0.01) !== front) continue;
+      const x = cx + rx * Math.cos(a * Math.PI / 180), y = cy + ry * sin;
+      g += `<rect x="${(x - 5).toFixed(1)}" y="${(y - 52).toFixed(1)}" width="10" height="54" rx="3" fill="#8a6238" stroke="#2c1c0e" stroke-width="2.5"/>`;
+    }
+    return `<g opacity="${front ? 0.92 : 1}">${g}</g>`;
+  };
+  let sheepOut = "";
+  // How a sheep escapes: a startled moment, a trot to the fence and a jump over it, a bend, a short
+  // look back, then on to its side of the field (tv.css, @keyframes flee).
+  const edge = (x: number, y: number, side: number): number => side < 2
+    ? cx + (side ? 1 : -1) * rx * Math.sqrt(Math.max(0, 1 - ((y - cy) / ry) ** 2))
+    : cy + (side === 3 ? 1 : -1) * ry * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2));
+  sheepSides.forEach((side, i) => {
+    const col = i % 5, row = Math.floor(i / 5);
+    const px = cx - 28 + (col - 2) * 115 + (row ? 57 : 0), py = 674 + row * 78;
+    const [ex, ey, es, ox, oy] = side === 0 ? [190, py, 1, -220, py]
+      : side === 1 ? [1730, py, 1, 2140, py]
+      : side === 2 ? [480 + px * 0.5, 482, 0.6, 480 + px * 0.5, 390]
+      : [px, 978, 1.15, px, 1220];
+    const e = edge(px, py, side), dir = side === 0 || side === 2 ? -1 : 1;
+    // a: just inside the fence, c: just outside after the jump, b: halfway on, off to one side.
+    const [ax, ay, cX, cY] = side < 2 ? [e - dir * 34, py, e + dir * 46, py] : [px, e - dir * 14, px, e + dir * 34];
+    const bend = (r() - 0.5) * 140;
+    const [bx, by] = side < 2 ? [(cX + ex) / 2, (cY + ey) / 2 + bend * 0.6] : [(cX + ex) / 2 + bend, (cY + ey) / 2];
+    const bs = (1 + es) / 2;
+    const flip = side === 0 ? -1 : side === 1 ? 1 : i % 2 ? 1 : -1;
+    const v = (k: string, n: number) => `--${k}:${Math.round(n)}px`;
+    sheepOut += `<g class="hs" id="hs${i}" data-state="wait" style="${[v("px", px), v("py", py), v("ax", ax), v("ay", ay), v("jx", (ax + cX) / 2), v("jy", (ay + cY) / 2 - 46), v("cx", cX), v("cy", cY), v("bx", bx), v("by", by), v("ex", ex), v("ey", ey), v("ox", ox), v("oy", oy)].join(";")};--bs:${bs};--es:${es};--i:${i}">`
+      + `<ellipse class="shadow" cx="0" cy="0" rx="48" ry="9" fill="#000" opacity=".3"/><g class="bob">${woolSheep(flip)}</g></g>`;
   });
-  return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+  let labels = "";
+  guards.forEach((names, i) => {
+    const [x, y, anchor] = label[i];
+    labels += `<text x="${x}" y="${y}" class="lbl side" id="side${i}" style="text-anchor:${anchor}"><tspan class="arrow">${ARROW[i]}</tspan> ${names.join(", ").replace(/[<&]/g, "")}</text>`;
+    labels += `<text x="${bark[i][0]}" y="${bark[i][1]}" class="bark" id="bark${i}">Wuff!</text>`;
+  });
+  const defs = WOOL_DEFS.replace("</defs>", `<linearGradient id="sky" gradientUnits="userSpaceOnUse" x2="0" y2="340"><stop offset="0" stop-color="#0a1330"/><stop offset="1" stop-color="#243a68"/></linearGradient>`
+    + `<linearGradient id="meadow" x2="0" y2="1"><stop offset="0" stop-color="#1b3424"/><stop offset="1" stop-color="#2f5934"/></linearGradient></defs>`);
+  return `<svg class="overlay-svg herd" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="--run:${runRealMs}ms">${defs}${bg}${fence(false)}${sheepOut}${fence(true)}${labels}</svg>`;
 }
 
 /** Small donkey silhouette for the TV's progress road. */

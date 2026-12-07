@@ -75,13 +75,20 @@ function phoneBrain(c: Client, s: ClientState) {
     }
     return;
   }
+  if (cur.control === "herd") {
+    // Watch the TV: a sheep runs to my side, send the dog.
+    cur.herd!.sheep.forEach((x, i) => {
+      if (x.state === "run" && cur.herd!.guard[me.id] === x.side) c.once(`${cur.id}-sheep-${i}`, () => c.send({ t: "answer", stepId: cur.id, value: 1 }));
+    });
+    return;
+  }
   if (cur.done.includes(me.id)) return;
   if (cur.control === "beat") {
     c.once(cur.id, () => { for (let i = 0; i < (cur.taps ?? 8); i++) c.send({ t: "answer", stepId: cur.id, value: 1 }); });
     return;
   }
   const n = cur.control === "gift" ? cur.own?.[me.id]?.length ?? 1 : cur.options?.length ?? 1;
-  const value = cur.control === "guess" ? cur.answer ?? 17 : cur.control === "find" || cur.control === "secret" ? cur.answer ?? 0 : cur.control === "tap" || cur.control === "roll" || cur.control === "sync" ? 1 : n - 1;
+  const value = cur.control === "guess" ? cur.answer ?? 17 : cur.control === "secret" ? cur.answer ?? 0 : cur.control === "tap" || cur.control === "roll" || cur.control === "sync" ? 1 : n - 1;
   c.once(cur.id, () => c.send({ t: "answer", stepId: cur.id, value }));
 }
 

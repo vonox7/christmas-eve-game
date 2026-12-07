@@ -56,8 +56,6 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .list { display: grid; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid2 .btn { justify-content: center; text-align: center; font-size: 19px; min-height: 84px; }
-.num6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-.num6 .btn { justify-content: center; font-size: 44px; font-family: var(--display); min-height: 104px; }
 
 input.name { width: 100%; font-size: 22px; padding: 16px 18px; border-radius: 16px; border: 2px solid #d8c49e; background: #fffaf0; color: var(--ink); outline: none; }
 input.name:focus { border-color: var(--gold); }
@@ -119,8 +117,6 @@ input.name:focus { border-color: var(--gold); }
 /* challenges */
 .secret { text-align: center; }
 .secret .word { font: 700 44px var(--display); color: #8a2c12; margin: 6px 0 10px; letter-spacing: .02em; }
-.clues { text-align: center; }
-.clues .prompt { font-weight: 600; }
 .path { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .path i { font-style: normal; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; font: 700 26px var(--display); background: rgba(255, 255, 255, .08); color: rgba(247, 238, 219, .6); box-shadow: inset 0 0 0 2px rgba(247, 238, 219, .35); }
 .path i.on { background: var(--gold); color: #2b1b02; box-shadow: 0 0 14px rgba(232, 182, 76, .6); }
@@ -148,8 +144,23 @@ header .bag { margin-left: auto; display: flex; gap: 4px; font-size: 26px; backg
 .btn.use { background: #eaf6e4; box-shadow: 0 4px 0 #a9cf9c, 0 8px 18px rgba(0, 0, 0, .25); }
 .rollinfo { text-align: center; font-size: 18px; line-height: 1.5; padding: 12px 16px; }
 .rollinfo b { display: block; font-size: 21px; }
-.dice-res .faces { font-size: 88px; line-height: 1.1; }
+.dice-res .faces { display: flex; justify-content: center; align-items: center; gap: 28px; font-size: 110px; line-height: 1; margin: 16px 0 26px; }
+.dice-res .faces .icon { font-size: 88px; }
+.dice-res .faces .used { display: block; font-size: 22px; font-weight: 700; }
+.dice-res .faces:has(.used) { flex-direction: column; gap: 6px; }
+.big.roll { align-content: center; gap: 14px; }
+.big.roll .die3 { font-size: 84px; margin: 6px auto 30px; }
+.dice-res .die3.dim { --dim: .55; }
+.big.roll small { font-size: 24px; }
 .dice-res.ok h2 { color: #9fe0a4; }
 .dice-res.no h2 { color: #f0b4a8; }
 .read-own .prompt { font-size: 26px; }
 .btn.weiter { min-height: 88px; font-size: 26px; }
+
+/* herding: your side of the field and the dog button */
+.herd-side { text-align: center; }
+.herd-side .side { font: 700 40px/1.1 var(--display); color: var(--ink); }
+.herd-side .arrow { display: block; font-size: 64px; line-height: 1; }
+.big.dog { font-size: 92px; line-height: 1; }
+.big.dog small { font-size: 24px; margin-top: 6px; }
+.big.dog.rest { filter: grayscale(.85) brightness(.75); transform: translateY(8px); box-shadow: 0 2px 0 #8d6216, 0 8px 20px rgba(0, 0, 0, .45); }

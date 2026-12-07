@@ -7,7 +7,7 @@ import "@fontsource-variable/literata/wght-italic.css";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import { DEMO, runDemo } from "./demo.ts";
-import { connect, DIE, esc, medallion, type Connection } from "./net.ts";
+import { connect, cubeHtml, esc, medallion, type Connection } from "./net.ts";
 import type { ClientPlayer, ClientState, Current, TaskView } from "./types.ts";
 
 const app = document.getElementById("app")!;
@@ -171,10 +171,14 @@ function readAloudFooter(c: Extract<Current, { kind: "say" | "verse" | "blessing
 
 function diceScreen(c: Extract<Current, { kind: "dice" }>, p: ClientPlayer) {
   const mine = c.actor === p.id;
-  const head = c.item ? `${c.item.icon} ${esc(c.item.name)} eingesetzt` : `${c.dice.map((d) => DIE[d]).join(" ")}`;
+  const counted = c.roll.mode === "adv" ? Math.max(...c.dice) : c.roll.mode === "dis" ? Math.min(...c.dice) : c.dice[0];
+  const keep = c.dice.indexOf(counted);
+  const head = c.item
+    ? `<span class="icon">${c.item.icon}</span><span class="used">${esc(c.item.name)} eingesetzt</span>`
+    : c.dice.map((d, i) => cubeHtml(d, c.dice.length > 1 && i !== keep ? "dim" : "", i * 0.15, i)).join("");
   return `<div class="watch dice-res ${c.success ? "ok" : "no"}"><div class="faces">${head}</div>
     <h2>${c.success ? (mine ? "Geschafft!" : `${esc(nameOf(c.actor))} schafft es!`) : mine ? "Leider nicht!" : "Leider nicht!"}</h2>
-    ${c.item ? "" : `<p class="lead">${c.value} ${c.value >= c.roll.need ? "≥" : "<"} ${c.roll.need}</p>`}</div>`;
+    ${c.item ? "" : `<p class="lead">${c.roll.mode === "adv" ? "Der bessere Würfel zählt" : c.roll.mode === "dis" ? "Der schlechtere Würfel zählt" : "Gewürfelt"}: ${counted}${c.roll.bonus ? ` + ${c.roll.bonus} = ${c.value}` : ""}<br>Gebraucht: ${c.roll.need} oder mehr</p>`}</div>`;
 }
 
 /** Small menu for whoever runs the evening: pause and undo (not on Mama's and Papa's phones). */
@@ -250,16 +254,18 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
         <div class="list">${(c.options ?? []).map((o, i) => `<button class="btn ${i === 0 ? "" : "use"}" data-act="pick" data-step="${c.id}" data-v="${i}">${i === 0 ? "🎲 " : ""}${esc(o)}</button>`).join("")}</div>`;
     case "roll":
       if (c.done.includes(p.id)) return waitDone(c, "Die Würfel rollen …");
-      return `${prompt}${rollInfo(c)}<div class="big-wrap"><button class="big" data-act="tap" data-step="${c.id}">🎲<small>Würfeln</small></button></div>`;
+      return `${prompt}${rollInfo(c)}<div class="big-wrap"><button class="big roll" data-act="tap" data-step="${c.id}">${cubeHtml(null)}<small>Würfeln</small></button></div>`;
     case "gift":
       if (c.done.includes(p.id)) return waitDone(c, "Wie schön!");
       return `${prompt}<div class="list">${(c.own?.[p.id] ?? []).map((o, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${esc(o)}</button>`).join("")}</div>`;
-    case "find": {
-      const clues = c.clues?.[p.id] ?? [];
-      const hints = clues.length ? `<div class="card clues"><div class="kicker">Dein Hinweis</div>${clues.map((h) => `<p class="prompt">${esc(h)}</p>`).join("")}<p class="hint">Lies ihn laut vor!</p></div>` : "";
-      if (c.done.includes(p.id)) return `${hints}${waitDone(c, "Gut geschaut!")}`;
-      return `${attemptNote(c)}${hints}<p class="lead">Wo versteckt sich das Schaf? Einigt euch und tippt die Nummer.</p>
-        <div class="num6">${(c.options ?? []).map((_, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${i + 1}</button>`).join("")}</div>`;
+    case "herd": {
+      const h = c.herd!;
+      const side = h.guard[p.id] ?? 0;
+      const where = h.sides[side] ?? "";
+      return `${attemptNote(c)}<div class="card herd-side"><div class="kicker">Du passt auf</div>
+          <div class="side"><span class="arrow">${["←", "→", "↑", "↓"][side] ?? ""}</span>${esc(where)}</div></div>
+        <div class="big-wrap"><button class="big dog${Date.now() < dogRestUntil ? " rest" : ""}" data-dog="${c.id}" data-rest="${h.restRealMs}">🐕<small>Hund los!</small></button></div>
+        <p class="lead">Schau auf den Fernseher! Läuft ein Schaf nach ${esc(where.toLowerCase())}, tipp auf den Hund.</p>`;
     }
     case "beat": {
       const n = c.progress[p.id] ?? 0, need = c.taps ?? 8;
@@ -365,6 +371,20 @@ app.addEventListener("click", (e) => {
       menuOpen = false; render();
       break;
   }
+});
+
+// The herding dog: one tap sends it, then it needs a moment to come back (the server agrees).
+let dogRestUntil = 0;
+app.addEventListener("pointerdown", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-dog]");
+  if (!b || Date.now() < dogRestUntil) return;
+  e.preventDefault();
+  const rest = Math.max(300, Number(b.dataset.rest) || 0);
+  dogRestUntil = Date.now() + rest;
+  b.classList.add("rest");
+  setTimeout(() => b.classList.remove("rest"), rest);
+  net.send({ t: "answer", stepId: b.dataset.dog!, value: 1 });
+  buzz(30);
 });
 
 // Beat taps use pointerdown: faster, and a re-render between down and up cannot swallow them.

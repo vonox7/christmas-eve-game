@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ROLES, TRAITS } from "../../server/content/cast.ts";
 import { SONGS, VERSES } from "../../server/content/bible.ts";
-import { CHALLENGES, HIDING_PLACES, PASSWORDS } from "../../server/content/challenges.ts";
+import { CHALLENGES, HERD_SIDES, PASSWORDS } from "../../server/content/challenges.ts";
 import { BLESSINGS, NODES } from "../../server/story/index.ts";
 import { ITEMS, SONG_GIFT } from "../../server/story/items.ts";
 
@@ -72,7 +72,7 @@ describe("content", () => {
   test("texts read aloud have no stage directions or emoji", () => {
     const spoken = strings([
       lines(NODES),
-      CHALLENGES, BLESSINGS, VERSES, SONG_GIFT, HIDING_PLACES, PASSWORDS,
+      CHALLENGES, BLESSINGS, VERSES, SONG_GIFT, HERD_SIDES, PASSWORDS,
     ]);
     expect(spoken.length).toBeGreaterThan(200);
     for (const s of spoken) {

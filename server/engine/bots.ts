@@ -1,6 +1,7 @@
 // Bot players: fill empty seats in practice mode ("bun run probe") and drive every test game.
 // Their choices come from a seeded random source, so every seed plays a different evening.
 import type { Game } from "./game.ts";
+import type { TaskView } from "./types.ts";
 import { pick, type Rng } from "./util.ts";
 
 export interface BotOptions {
@@ -58,6 +59,7 @@ export class Bots {
         }
         return;
       }
+      if (c.control === "herd") return this.herd(c);
       for (const id of c.assignees) {
         if (!this.isBot(id) || c.done.includes(id)) continue;
         if (c.control === "pass") {
@@ -81,7 +83,7 @@ export class Bots {
             case "gift":
               g.answer(id, c.id, Math.floor(this.o.rng() * (c.own?.[id]?.length ?? 1)));
               break;
-            case "find": case "secret":
+            case "secret":
               // Bots listen to each other's hints: mostly right.
               g.answer(id, c.id, c.answer !== undefined && !fumble && this.o.rng() < 0.75 ? c.answer : Math.floor(this.o.rng() * n));
               break;
@@ -106,6 +108,22 @@ export class Bots {
       if (c.kind === "song") this.once(c.id, () => g.endSong(c.id));
       if ((c.kind === "say" || c.kind === "verse" || c.kind === "blessing") && c.readAloud) this.once(c.id, () => g.spoken(c.id));
     }
+  }
+
+  /** Herding: a bot guarding the side sends its dog after a short look; clumsy bots look away. */
+  private herd(c: TaskView) {
+    const g = this.game;
+    const h = c.herd!;
+    h.sheep.forEach((x, i) => {
+      if (x.state !== "run") return;
+      const guards = c.assignees.filter((id) => h.guard[id] === x.side && this.isBot(id));
+      const k = `${c.id}:herd:${i}`;
+      if (!guards.length || this.handled.has(k)) return;
+      this.handled.add(k);
+      if (this.o.rng() < (this.o.clumsy ?? 0.2)) return;
+      const who = guards[i % guards.length];
+      void g.clock.sleep(500 + this.o.rng() * 1500).then(() => g.answer(who, c.id, 1));
+    });
   }
 
   /** Cards first, then two things each. */

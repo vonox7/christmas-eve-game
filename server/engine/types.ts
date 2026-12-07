@@ -21,7 +21,9 @@ export function isSimple(name: string): boolean {
 }
 
 export type Control =
-  | "vote" | "beat" | "pass" | "guess" | "tap" | "find" | "sync" | "secret" | "route"
+  | "vote" | "beat" | "pass" | "guess" | "tap" | "sync" | "secret" | "route"
+  /** Everyone guards one side of the field and sends the dog when a sheep runs that way. */
+  | "herd"
   /** The group picks a person (options are names, `people` their ids). */
   | "spotlight"
   /** The acting person taps "Würfeln". */
@@ -51,14 +53,14 @@ export interface TaskSpec {
   /** For pass: who holds the lantern first. */
   holder?: string;
   timeoutMs?: number;
-  /** Correct answer, revealed on the TV when the task is over (guess, find). */
+  /** Correct answer, revealed on the TV when the task is over (guess, secret). */
   answer?: number;
   /** For the sheep counting: how many sheep the TV draws. */
   sheep?: number;
   /** For beat: the whole group shares one goal and has this long (game ms); the TV counts down. */
   limitMs?: number;
-  /** For find: private hints per player, shown only on that player's phone. */
-  clues?: Record<string, string[]>;
+  /** For herd: the field, who guards which side, and the sheep. */
+  herd?: Herd;
   /** For secret: who knows the secret word (not an assignee) and the word itself. */
   secret?: { holder: string; word: string };
   /** For route: the correct sequence (indices into options) and the turn order. */
@@ -89,6 +91,32 @@ export interface RollInfo {
   bonus: number;
   /** Why: "Träumerin", "Hirte +1" … */
   reasons: string[];
+}
+
+export interface HerdSheep {
+  side: number;
+  /** wait: in the pen · run: running to its side · back: the dog brought it back · gone: got away. */
+  state: "wait" | "run" | "back" | "gone";
+  /** Whose dog brought it back. */
+  by?: string;
+}
+
+export interface Herd {
+  /** Side names in order: Links, Rechts, Hinten, Vorne (as many as there are players, 2 to 4). */
+  sides: string[];
+  /** Which side each player guards (with more than four players, sides are shared). */
+  guard: Record<string, number>;
+  sheep: HerdSheep[];
+  /** When each sheep starts to run, in game ms after the start. */
+  at: number[];
+  /** How long a running sheep needs to the edge of the field (game ms; real ms for the TV). */
+  runMs: number;
+  runRealMs: number;
+  /** After a tap the dog needs this long before it can run again (game ms; real ms for phones). */
+  restMs: number;
+  restRealMs: number;
+  /** How many sheep may get away. */
+  allowed: number;
 }
 
 export interface TaskView extends TaskSpec {

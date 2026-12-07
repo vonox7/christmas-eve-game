@@ -9,14 +9,14 @@
 // continuing after a server restart, undo (cut the journal, replay) and exact repeatability.
 import { HAND_SIZE, MAX_PLAYERS, MIN_PLAYERS, roleById, rolesFor, TRAITS, traitById, traitName } from "../content/cast.ts";
 import { SONGS, VERSES } from "../content/bible.ts";
-import { ARROWS, CHALLENGES, HIDING_PLACES, MAX_ATTEMPTS, PASSWORDS, sheepClues, starPathLength, type ChallengeId } from "../content/challenges.ts";
+import { ARROWS, CHALLENGES, HERD_SIDES, MAX_ATTEMPTS, PASSWORDS, starPathLength, type ChallengeId } from "../content/challenges.ts";
 import { MOODS } from "../content/moods.ts";
 import type { History } from "../history.ts";
 import { BLESSINGS, GRAPH, giftLine, revealLine, SCENES, START } from "../story/index.ts";
 import { ITEMS, ITEMS_EACH, itemById } from "../story/items.ts";
 import { apply, candidates, markFor, nodeLines, openOptions, resolve, rollResult, rollSetup, startState, targets, type Graph, type RollSetup } from "../story/rules.ts";
 import type { ItemId, Line, Option, Outcome, StoryNode, StoryState } from "../story/types.ts";
-import { isSimple, type Current, type Keepsake, type Player, type RollInfo, type SpokenLine, type TaskSpec, type TaskView, type Voice } from "./types.ts";
+import { isSimple, type Current, type Herd, type Keepsake, type Player, type RollInfo, type SpokenLine, type TaskSpec, type TaskView, type Voice } from "./types.ts";
 import { capitalize, pick, shuffle, speechMs, type Clock, type Rng } from "./util.ts";
 
 /** One finished step: kind, result, random state afterwards. */
@@ -56,12 +56,12 @@ export interface GameOptions {
 
 /** Rough human time per interaction, used to estimate how long a real evening takes. */
 const HUMAN_MS: Record<string, number> = {
-  vote: 14000, beat: 16000, pass: 6000, guess: 16000, tap: 7000, find: 25000, sync: 9000, secret: 40000, route: 35000,
+  vote: 14000, beat: 16000, pass: 6000, guess: 16000, tap: 7000, herd: 30000, sync: 9000, secret: 40000, route: 35000,
   spotlight: 12000, roll: 6000, item: 8000, dialogue: 15000, gift: 15000, memo: 8000, title: 5000, turn: 3500, dice: 4500, song: 150000,
 };
 
 const DEFAULT_TIMEOUT: Record<string, number> = {
-  vote: 75000, beat: 90000, pass: 40000, guess: 75000, tap: 60000, find: 120000, sync: 45000, secret: 150000, route: 150000,
+  vote: 75000, beat: 90000, pass: 40000, guess: 75000, tap: 60000, herd: 60000, sync: 45000, secret: 150000, route: 150000,
   spotlight: 75000, roll: 60000, item: 60000, dialogue: 120000, gift: 120000,
 };
 
@@ -77,7 +77,7 @@ const CHALLENGE_LOG: Record<ChallengeId, [string, string]> = {
   donkey: ["Mit vereinten Kräften kam der Esel über den Pass.", "Der Esel kam über den Pass, aber nur, weil er es selbst so wollte."],
   password: ["Das Losungswort wurde erraten, und die Tür ging auf.", "Das Losungswort wollte niemandem einfallen, aber die Tür ging trotzdem auf."],
   sheepCount: ["Die Herde wurde genau gezählt.", "Beim Schafezählen war man sich nicht ganz einig."],
-  lostSheep: ["Das verlorene Schaf wurde gemeinsam gefunden.", "Das verlorene Schaf kam am Ende von selbst aus seinem Versteck."],
+  herding: ["Die unruhige Herde wurde gemeinsam zusammengehalten.", "Die Schafe liefen davon, aber der alte Hirtenhund holte sie alle zurück."],
   choir: ["Das Halleluja klang wie aus einem Mund.", "Das Halleluja klang eher wie ein Kanon, aber die Engel freuten sich trotzdem."],
   lantern: ["Die Laterne ging von Hand zu Hand.", "Die Laterne ging von Hand zu Hand."],
   starPath: ["Der Weg des Sterns wurde ohne einen einzigen Umweg gefunden.", "Den Weg des Sterns fand am Ende das älteste Kamel."],
@@ -501,15 +501,10 @@ export class Game {
           const sheep = 14 + Math.floor(this.rng() * 15);
           return { control: "guess", prompt: "Wie viele Schafe sind es?", min: 1, max: 60, start: 20, answer: sheep, sheep, assignees: all };
         }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= 1));
-      case "lostSheep": {
-        // Every phone knows a different place where the sheep is not: talk it over.
-        const answer = Math.floor(this.rng() * HIDING_PLACES.length);
-        const order = shuffle(this.rng, HIDING_PLACES.map((_, i) => i));
-        return this.tries(key, (attempt) => ({
-          control: "find", prompt: "Wo versteckt sich das Schaf? Redet miteinander!", options: HIDING_PLACES, answer,
-          clues: sheepClues(HIDING_PLACES, answer, all, attempt, order), assignees: all,
-        }), groupRight);
-      }
+      case "herding":
+        // Everyone guards a side of the field; a sheep that reaches the edge is gone.
+        return this.tries(key, () => ({ control: "herd", prompt: "Treibt die Schafe zurück in den Pferch!", label: "Wuff!", herd: this.makeHerd(all), assignees: all }),
+          (v) => v.herd!.sheep.filter((x) => x.state === "gone").length <= v.herd!.allowed);
       case "lantern": {
         const first = this.story.members.find((m) => roleById(m.roleId)?.group === "magus")?.id ?? all[0];
         const v = await this.task({ control: "pass", prompt: "Gib die Laterne an jemanden weiter, der sie noch nicht hatte.", holder: first, assignees: all });
@@ -527,6 +522,67 @@ export class Game {
           () => this.show({ kind: "memo", id: this.nextId(), prompt: "Merkt euch den Weg des Sterns!", items: route.map((d) => ARROWS[d]) }, 3000 + 900 * route.length));
       }
     }
+  }
+
+  /** The herding field: sides handed out, ten sheep that run off one after another. */
+  private makeHerd(ids: string[]): Herd {
+    const n = Math.min(HERD_SIDES.length, Math.max(2, ids.length));
+    const guard: Record<string, number> = {};
+    shuffle(this.rng, [...ids]).forEach((id, i) => (guard[id] = i % n));
+    // Every side gets at least two sheep; the rest at random.
+    const count = 10;
+    const sides = shuffle(this.rng, [...Array.from({ length: n * 2 }, (_, i) => i % n), ...Array.from({ length: count - n * 2 }, () => Math.floor(this.rng() * n))]);
+    const at: number[] = [];
+    for (let i = 0, t = 2500; i < count; i++, t += 1200 + Math.floor(this.rng() * 1500)) at.push(t);
+    const runMs = 5000, restMs = 1200;
+    return {
+      sides: HERD_SIDES.slice(0, n), guard, sheep: sides.map((side) => ({ side, state: "wait" })), at,
+      runMs, runRealMs: Math.round(runMs * this.clock.scale), restMs, restRealMs: Math.round(restMs * this.clock.scale), allowed: 2,
+    };
+  }
+
+  /** Game time of the running herd (it stands still while paused) and each dog's last run. */
+  private herdTime = 0;
+  private herdRest: Record<string, number> = {};
+
+  /** Lets the sheep run off at their times; ends the task when every sheep is back or gone. */
+  private async herdDriver(v: TaskView) {
+    const h = v.herd!;
+    this.herdTime = 0;
+    this.herdRest = {};
+    const tick = 100;
+    // Starts before the task waits for input, so check only after the first tick.
+    for (;;) {
+      await this.clock.sleep(tick);
+      if (this.pending?.id !== v.id || this.dead) return;
+      if (this.paused) continue;
+      this.herdTime += tick;
+      let moved = false;
+      h.sheep.forEach((x, i) => {
+        if (x.state === "wait" && this.herdTime >= h.at[i]) { x.state = "run"; moved = true; }
+        else if (x.state === "run" && this.herdTime >= h.at[i] + h.runMs) { x.state = "gone"; moved = true; }
+      });
+      if (moved) this.changed();
+      if (h.sheep.every((x) => x.state === "back" || x.state === "gone")) return this.resolvePending(v.id);
+    }
+  }
+
+  private herdTap(c: TaskView, playerId: string) {
+    const h = c.herd!;
+    const side = h.guard[playerId];
+    if (side === undefined) return;
+    // The dog needs a moment after each run: tapping all the time does not help.
+    const last = this.herdRest[playerId];
+    if (last !== undefined && this.herdTime - last < h.restMs) return;
+    this.herdRest[playerId] = this.herdTime;
+    this.act(playerId);
+    // The dog fetches the sheep on this side that ran off first.
+    const i = h.sheep.findIndex((x) => x.state === "run" && x.side === side);
+    if (i < 0) return;
+    h.sheep[i].state = "back";
+    h.sheep[i].by = playerId;
+    c.progress[playerId] = (c.progress[playerId] ?? 0) + 1;
+    if (h.sheep.every((x) => x.state === "back" || x.state === "gone")) this.resolvePending(c.id);
   }
 
   /**
@@ -607,7 +663,10 @@ export class Game {
       this.answers = {};
       this.stats.estimatedMs += spec.control === "pass" ? HUMAN_MS.pass * spec.assignees.length : HUMAN_MS[spec.control];
       this.changed();
-      const timeout = spec.limitMs ?? spec.timeoutMs ?? DEFAULT_TIMEOUT[spec.control] * (spec.control === "pass" ? Math.max(1, spec.assignees.length - 1) : 1);
+      // The herd ends by itself once every sheep is back or gone; the timeout is only a safety net.
+      const timeout = spec.herd ? 10 * 60000
+        : spec.limitMs ?? spec.timeoutMs ?? DEFAULT_TIMEOUT[spec.control] * (spec.control === "pass" ? Math.max(1, spec.assignees.length - 1) : 1);
+      if (spec.control === "herd") void this.herdDriver(view);
       await this.wait(id, timeout);
       this.fillMissing(view);
       view.result = this.result(view);
@@ -683,7 +742,10 @@ export class Game {
         }
         break;
       }
-      case "vote": case "find": case "secret": case "spotlight": case "item": case "dialogue": {
+      case "herd":
+        this.herdTap(c, playerId);
+        break;
+      case "vote": case "secret": case "spotlight": case "item": case "dialogue": {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 0 || n >= (c.options?.length ?? 0)) return;
         this.markDone(c, playerId, n);
@@ -975,11 +1037,11 @@ export class Game {
       return;
     }
     // Challenges count missing answers as misses; beat and route keep what happened.
-    if (c.control === "sync" || c.control === "beat" || c.control === "route") return;
+    if (c.control === "sync" || c.control === "beat" || c.control === "route" || c.control === "herd") return;
     for (const a of c.assignees) {
       if (c.done.includes(a)) continue;
       switch (c.control) {
-        case "vote": case "find": case "secret": case "spotlight": case "dialogue":
+        case "vote": case "secret": case "spotlight": case "dialogue":
           this.answers[a] = Math.floor(this.rng() * (c.options?.length ?? 1));
           break;
         case "guess": this.answers[a] = c.start ?? 10; break;
@@ -991,7 +1053,7 @@ export class Game {
   }
 
   private result(c: TaskView): TaskView["result"] {
-    if (c.control === "vote" || c.control === "find" || c.control === "secret" || c.control === "spotlight" || c.control === "item" || c.control === "dialogue") {
+    if (c.control === "vote" || c.control === "secret" || c.control === "spotlight" || c.control === "item" || c.control === "dialogue") {
       const counts = (c.options ?? []).map((_, i) => Object.values(this.answers).filter((v) => v === i).length);
       const max = Math.max(...counts);
       const top = counts.map((n, i) => (n === max ? i : -1)).filter((i) => i >= 0);

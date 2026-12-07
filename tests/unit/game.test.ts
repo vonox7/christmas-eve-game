@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { TRAITS } from "../../server/content/cast.ts";
 import { Bots } from "../../server/engine/bots.ts";
 import { Game } from "../../server/engine/game.ts";
-import { isSimple, type TaskSpec, type TaskView } from "../../server/engine/types.ts";
+import { type Herd, isSimple, type TaskSpec, type TaskView } from "../../server/engine/types.ts";
 import { makeClock, seededRng } from "../../server/engine/util.ts";
 import { ITEMS } from "../../server/story/items.ts";
 import type { Graph } from "../../server/story/rules.ts";
@@ -290,17 +290,36 @@ describe("challenges", () => {
     await done;
     expect(view.progress[a]).toBe(6);
   });
-  test("lost sheep hints: the first try leaves two places open, later tries only one", async () => {
-    const { sheepClues, HIDING_PLACES } = await import("../../server/content/challenges.ts");
-    for (const n of [2, 3, 7]) {
-      const ids = Array.from({ length: n }, (_, i) => `p${i}`);
-      const first = sheepClues(HIDING_PLACES, 2, ids, 1, [0, 1, 2, 3, 4, 5]);
-      const later = sheepClues(HIDING_PLACES, 2, ids, 2, [0, 1, 2, 3, 4, 5]);
-      for (const id of ids) expect(first[id].length).toBeGreaterThan(0);
-      expect(new Set(Object.values(first).flat()).size).toBe(4);
-      expect(new Set(Object.values(later).flat()).size).toBe(5);
-      expect(Object.values(later).flat().join(" ")).not.toContain("olivenbaum");
-    }
+  test("herding: the dog fetches a sheep running to its side; resting dogs and other sides do nothing", async () => {
+    const g = lobby(2);
+    const [a, b] = g.allIds();
+    // Two sheep run left at once, one runs right; nobody guards the right side in time.
+    const herd: Herd = {
+      sides: ["Links", "Rechts"], guard: { [a]: 0, [b]: 1 }, at: [100, 100, 100], runMs: 3000, runRealMs: 0, restMs: 1500, restRealMs: 0, allowed: 2,
+      sheep: [{ side: 0, state: "wait" }, { side: 0, state: "wait" }, { side: 1, state: "wait" }],
+    };
+    const { view, done } = await startTask(g, { control: "herd", prompt: "?", herd });
+    g.answer(b, view.id, 1); // nothing runs yet: b's dog runs for nothing and rests
+    while (herd.sheep[0].state === "wait") await Bun.sleep(1);
+    g.answer(a, view.id, 1);
+    g.answer(a, view.id, 1); // the dog is still on its way back
+    expect(herd.sheep.map((x) => x.state)).toEqual(["back", "run", "run"]);
+    expect(herd.sheep[0].by).toBe(a);
+    expect(view.progress[a]).toBe(1);
+    await done;
+    expect(herd.sheep.map((x) => x.state)).toEqual(["back", "gone", "gone"]);
+  });
+  test("herding: the task ends as soon as every sheep is back", async () => {
+    const g = lobby(2);
+    const [a] = g.allIds();
+    const herd: Herd = {
+      sides: ["Links", "Rechts"], guard: { [a]: 0 }, at: [100], runMs: 600000, runRealMs: 0, restMs: 0, restRealMs: 0, allowed: 0,
+      sheep: [{ side: 0, state: "wait" }],
+    };
+    const { view, done } = await startTask(g, { control: "herd", prompt: "?", herd });
+    while (herd.sheep[0].state === "wait") await Bun.sleep(1);
+    g.answer(a, view.id, 1);
+    expect((await done).herd!.sheep[0].state).toBe("back");
   });
 });
 
