@@ -14,3 +14,4 @@ photos/*
 public/demo.json
 .claude/settings.local.json
 .DS_Store
+family.json

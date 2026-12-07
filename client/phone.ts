@@ -67,7 +67,7 @@ function joinScreen(s: ClientState) {
   return `<div class="kicker">Heiligabend</div><h1>Die Reise nach Bethlehem</h1>
     <p class="lead">Wer bist du?</p>
     <div class="list">${s.familyNames.map((n) => `<button class="btn" data-act="join" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-    <button class="btn ghost" data-act="type">Jemand anderes</button>`;
+    <button class="btn ghost" data-act="type">Mein Name fehlt</button>`;
 }
 
 function rejoinScreen(s: ClientState) {

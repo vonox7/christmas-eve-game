@@ -53,13 +53,14 @@ export interface MacCast {
 export const MAC_PREFS = {
   narrator: ["Anna (Premium)", "Petra (Premium)", "Anna (Enhanced)", "Petra (Enhanced)", "Anna"],
   gabriel: ["Yannick (Premium)", "Yannick (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Eddy", "Anna"],
-  player: ["Helena (Premium)", "Helena (Enhanced)", "Petra (Premium)", "Petra (Enhanced)", "Sandy", "Anna"],
+  player: ["Petra (Premium)", "Petra (Enhanced)", "Helena (Premium)", "Helena (Enhanced)", "Sandy", "Anna"],
   herod: ["Viktor (Premium)", "Viktor (Enhanced)", "Martin (Premium)", "Martin (Enhanced)", "Rocko", "Anna"],
   donkey: ["Grandpa", "Rocko", "Anna"],
   woman: ["Helena (Premium)", "Helena (Enhanced)", "Petra (Premium)", "Petra (Enhanced)", "Shelley", "Grandma", "Anna"],
   innkeeper: ["Martin (Premium)", "Martin (Enhanced)", "Viktor (Premium)", "Viktor (Enhanced)", "Rocko", "Anna"],
   joseph: ["Markus (Premium)", "Markus (Enhanced)", "Yannick (Premium)", "Yannick (Enhanced)", "Eddy", "Anna"],
-  other: ["Viktor (Premium)", "Viktor (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Anna"],
+  // Shepherds and wise men: not Viktor, who is Herod in the same station as the wise men.
+  other: ["Martin (Premium)", "Martin (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Anna"],
 } as const;
 const MAC_RATE = { narrator: 165, gabriel: 180, player: 185, character: 175 } as const;
 

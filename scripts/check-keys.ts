@@ -37,7 +37,7 @@ if (!voice.enabled) {
     const started = Date.now();
     const file = await voice.get(line);
     if (file) console.log(`✓ Voices: ${line.kind} works (${((Date.now() - started) / 1000).toFixed(1)} s). Listen: afplay ${file}`);
-    else { ok = false; console.log(`✗ Voices: ${line.kind} failed (error above).${voice.engine === "gemini" ? ' A 429 "Free Tier" error means billing is not enabled for the key.' : ""}`); break; }
+    else { ok = false; console.log(`✗ Voices: ${line.kind} failed (error above).${voice.engine === "gemini" ? ' 429 "Free Tier": billing is not enabled for this key. 402 "credits are depleted": the prepaid balance is empty (top up in AI Studio, or check the key belongs to the billed project).' : ""}`); break; }
   }
 }
 

@@ -27,8 +27,10 @@ Manage Voices… › German: download Anna, Petra, Helena, Yannick, Markus, Vikt
 (Premium or Enhanced). The game picks them up automatically; `bun run check-keys` shows which
 speaker gets which voice. There are no Austrian voices on macOS; the Austrian touch is in the words.
 
-**Family details:** edit `family.json` (names, optional photo file names in `photos/`, a few
-family memories and notes). Photos stay on the laptop (git ignores them).
+**Family details (optional):** without `family.json` everyone simply types their name on the
+phone. To have names ready to tap, add photos and give the live narrator a few family memories,
+copy `family.example.json` to `family.json` and edit it (photo file names refer to `photos/`).
+`family.json` and the photos stay on the laptop (git ignores them).
 
 ## On Christmas Eve
 
@@ -56,10 +58,10 @@ Optional sing-along recordings: `public/music/come_little_children.mp3` and
 ## Practice and development
 
 ```bash
-bun run probe            # real game with 3 bots filling seats
-bun run sim              # bots play everything, fast, with a fake TV
+bun run probe            # real game with 3 bots filling seats (uses your voice setting)
+bun run sim              # bots play everything, fast, with a fake TV (voices off: free)
 bun run demo             # records every screen to public/demo.json; then /tv?demo=0 (Page Up/Down)
-bun run check            # type check + all tests
+bun run check            # type check + all tests (never call Gemini or Claude, see tests/preload.ts)
 ```
 
 Paid helpers (they always use Claude; sign in with `ant auth login` first):
