@@ -7,13 +7,9 @@ node_modules/
 cache/
 stories/
 playthroughs/
-# Family photos stay on this laptop
-photos/*
-!photos/.gitkeep
 # Recorded with `bun run demo`
 public/demo.json
 .claude/settings.local.json
 .DS_Store
-family.json
 bible.local.json
 state/

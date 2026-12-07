@@ -60,8 +60,11 @@ export function initials(name: string): string {
   return String(name || "?").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 }
 
-export function medallion(p: Pick<ClientPlayer, "id" | "name" | "photo" | "roleId">, extra = ""): string {
+export function medallion(p: Pick<ClientPlayer, "id" | "name" | "roleId">, extra = ""): string {
   const color = ROLE_COLORS[p.roleId ?? ""] ?? "#8a8a8a";
-  const face = p.photo ? `<img src="/photos/${encodeURIComponent(p.photo)}" alt="">` : `<span>${esc(initials(p.name))}</span>`;
-  return `<div class="medal ${extra}" style="--role:${color}" data-id="${p.id}">${face}</div>`;
+  return `<div class="medal ${extra}" style="--role:${color}" data-id="${p.id}"><span>${esc(initials(p.name))}</span></div>`;
 }
+
+/** Faces of a die, for TV and phones. */
+export const DIE = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+

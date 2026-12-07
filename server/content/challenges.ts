@@ -6,7 +6,7 @@ export const MAX_ATTEMPTS = 3;
 export interface ChallengeLines {
   /** Before the task, read by Gabriel. */
   intro?: string;
-  /** After a miss, one per retry (Gabriel). */
+  /** After a miss, one per retry (Gabriel). Empty for tasks that cannot fail. */
   fail: string[];
   /** After the third miss: Gabriel helps out. */
   rescue: string;
@@ -49,6 +49,15 @@ export const CHALLENGES = {
     rescue: "Da blökt es plötzlich ganz laut. Das Schaf kommt von selbst heraus, es hatte genug vom Verstecken.",
     success: ["Gefunden! Das Schaf ist sehr erleichtert und ein bisschen beleidigt.", "Da ist es! Das Schaf wird sofort ins Warme gebracht."],
   },
+  sheepCount: {
+    intro: "Zählt die Schafe auf dem Fernseher! Aber Achtung, sie laufen herum. Wer am Ende höchstens eins daneben liegt, hat gut gezählt.",
+    fail: [
+      "Da haben sich ein paar Schafe doppelt zählen lassen. Die Herde läuft noch einmal vorbei, zählt neu!",
+      "Wieder daneben! Die Schafe kichern. Ein letztes Mal, ganz langsam zählen!",
+    ],
+    rescue: "Der älteste Hirte brummt: „Ich weiß es eh. Es sind alle da, bis auf eines.“",
+    success: ["Genau gezählt! Kein Schaf ist euch entwischt.", "Stimmt! Ihr seid geborene Hirten."],
+  },
   choir: {
     intro: "Die Engel brauchen Verstärkung. Singt mit, aber alle gleichzeitig! Zählt gemeinsam bis drei, dann tippt alle auf Halleluja.",
     fail: [
@@ -57,6 +66,11 @@ export const CHALLENGES = {
     ],
     rescue: "Die Engel lachen und singen einfach lauter. Im Himmel zählt auch das Mitmachen.",
     success: ["Ein einziges Halleluja, so laut, dass sogar die Schafe aufwachen!", "Perfekt im Takt. Die Engel sind begeistert."],
+  },
+  lantern: {
+    fail: [],
+    rescue: "",
+    success: ["Die Laterne war bei jedem einmal. Jetzt kennt ihr die Reihenfolge für den Weg."],
   },
   starPath: {
     intro: "Der Stern zeigt euch kurz den Weg durch die Wüste. Merkt ihn euch gut! Danach tippt ihr ihn reihum ein, jeder einen Schritt. Helft einander!",
@@ -70,6 +84,14 @@ export const CHALLENGES = {
 } satisfies Record<string, ChallengeLines>;
 
 export type ChallengeId = keyof typeof CHALLENGES;
+
+/** Where the lost sheep can hide (the TV numbers them 1 to 6). */
+export const HIDING_PLACES = ["Hinter dem Busch", "Am Brunnen", "Unter dem Olivenbaum", "Hinter dem Felsen", "Beim Lagerfeuer", "Im Heuhaufen"];
+
+/** Steps of the star path: twice as long as it used to be, a little shorter for two. */
+export function starPathLength(players: number) {
+  return players > 2 ? 10 : 8;
+}
 
 /** Words for the inn's password game: easy to describe, all of them fit the story. */
 export const PASSWORDS = [

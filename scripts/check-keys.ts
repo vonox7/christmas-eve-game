@@ -1,7 +1,6 @@
-// Checks the voices (and, with NARRATOR=claude, the Claude sign-in) with tiny real requests and says what works.
+// Checks the voices with tiny real requests and says what works.
 //   bun run check-keys
 // Keys come from .env in the project folder (Bun loads it automatically) or the environment.
-import Anthropic from "@anthropic-ai/sdk";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,24 +37,6 @@ if (!voice.enabled) {
     const file = await voice.get(line);
     if (file) console.log(`✓ Voices: ${line.kind} works (${((Date.now() - started) / 1000).toFixed(1)} s). Listen: afplay ${file}`);
     else { ok = false; console.log(`✗ Voices: ${line.kind} failed (error above).${voice.engine === "gemini" ? ' 429 "Free Tier": billing is not enabled for this key. 402 "credits are depleted": the prepaid balance is empty (top up in AI Studio, or check the key belongs to the billed project).' : ""}`); break; }
-  }
-}
-
-// Claude narrator (optional and paid; the default is the free prepared texts)
-if (process.env.NARRATOR !== "claude") {
-  console.log("Narrator: prepared texts (free, offline). For the live Claude narrator set NARRATOR=claude in .env (paid).");
-} else {
-  try {
-    const client = new Anthropic();
-    const model = process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
-    const started = Date.now();
-    const r = await client.messages.create({ model, max_tokens: 30, messages: [{ role: "user", content: "Reply with exactly: Frohe Weihnachten" }] });
-    const text = r.content.find((b) => b.type === "text")?.text ?? "";
-    console.log(`✓ Narrator: Claude (${model}) replied "${text.trim()}" in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
-  } catch (e) {
-    ok = false;
-    console.log(`✗ Narrator: Claude not reachable: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
-    console.log("  Sign in with `ant auth login`, or add ANTHROPIC_API_KEY=... to .env. Or remove NARRATOR=claude to use the free prepared texts.");
   }
 }
 

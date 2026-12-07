@@ -3,7 +3,6 @@
 // every request that would leave this laptop fails loudly. Tests use injected fake clients.
 for (const k of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) delete process.env[k];
 process.env.VOICE_ENGINE = "off";
-process.env.NARRATOR = "offline";
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const realFetch = globalThis.fetch;

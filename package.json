@@ -6,21 +6,19 @@
     "start": "bun run server/index.ts",
     "probe": "BOTS=3 bun run server/index.ts",
     "sim": "BOTS=4 FAKE_TV=1 FAST=1 VOICE_ENGINE=off bun run server/index.ts",
-    "prepare-drafts": "bun run scripts/prepare.ts",
-    "playthrough": "bun run scripts/claude-playthrough.ts",
+    "sims": "bun run scripts/sims.ts",
     "demo": "bun run scripts/record-demo.ts",
     "check-keys": "bun run scripts/check-keys.ts",
     "prerender": "bun run scripts/prerender.ts",
     "test": "bun test",
+    "test:full": "STORY_FULL=1 bun test",
     "check": "tsc -p . && bun test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
     "@fontsource-variable/fraunces": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
-    "three": "^0.187.0",
-    "zod": "^4.6.7"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

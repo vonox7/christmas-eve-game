@@ -19,7 +19,7 @@ export interface Cast {
 // The general Gemini voices (Puck, Sulafat, ...) are English voices: reading German, they sound
 // English. The de-de-* voices are native German speakers. There are no Austrian voices, and
 // Google advises against forcing an accent through the style, so the Austrian touch lives in
-// the words Claude writes, not in the accent.
+// the written words, not in the accent.
 const CLEAR = "Native German speaker. Clear, natural pacing for older listeners.";
 
 /** Who sounds how. Change voices here; the cache keys include voice and style. */
@@ -138,6 +138,8 @@ export interface VoiceOptions {
   liveWaitMs?: number;
   /** Gemini: timeout of one request. */
   requestTimeoutMs?: number;
+  /** Gemini: pause before retrying an overloaded request, times the attempt (tests shorten it). */
+  retryBaseMs?: number;
 }
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -473,7 +475,7 @@ export class Voice {
             this.saveUsage(u);
             continue;
           }
-          if (res.status >= 500) { await Bun.sleep(800 * (attempt + 1)); continue; }
+          if (res.status >= 500) { await Bun.sleep((this.o.retryBaseMs ?? 800) * (attempt + 1)); continue; }
           return fail(`${res.status} ${msg}`);
         }
         const data = audioFrom(await res.json());
@@ -507,15 +509,13 @@ export function saveWav(path: string, bytes: Uint8Array) {
 
 /** Sample lines for the voice showcase page (/voices): one per speaker, as they come up in the game. */
 export const SAMPLES: (Line & { when: string })[] = [
-  { kind: "narrator", when: "Erzählt jede Station, liest die Bibelverse", text: "Nazareth, an einem stillen Abend. Maria kehrt den Hof, und hoch oben im Himmel sucht ein Engel verzweifelt nach Empfang." },
-  { kind: "gabriel", who: "Gabriel", when: "Moderiert, kommentiert Ergebnisse, verhört sich", text: "Fürchte dich nicht, Maria! Hallo? Hört man mich? Die Verbindung hier unten ist furchtbar." },
-  { kind: "gabriel", who: "Gabriel", when: "Der Verhörer (Running Gag), mit Stimmung", mood: "completely convinced, does not notice he misheard", text: "Gabriel versteht: Mir geschehe, wie du gesagt hast, auf Rollschuhen." },
-  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel, andere Stimmung: der Segen am Ende", mood: "tender and solemn, slow and warm", text: "Oma, mögen dir die Worte nie ausgehen, besonders die guten. Und möge im neuen Jahr jemand zuhören, wenn du sie sagst." },
+  { kind: "narrator", when: "Erzählt die Geschichte, liest die Bibelverse", text: "Nazareth, an einem stillen Abend. Maria kehrt den Hof, und hoch oben im Himmel sucht ein Engel verzweifelt nach Empfang." },
+  { kind: "gabriel", who: "Gabriel", when: "Spielleiter: fragt, wer etwas tut, und kommentiert die Würfel", text: "Fürchte dich nicht, Maria! Hallo? Hört man mich? Die Verbindung hier unten ist furchtbar." },
+  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel nach einem Würfelwurf, mit Stimmung", mood: "excited, cheering", text: "Eine Sechs! Der Esel ist so beeindruckt, dass er freiwillig weitergeht." },
+  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel, andere Stimmung: der Segen am Ende", mood: "tender and solemn, slow and warm", text: "Mögen dir die Worte nie ausgehen, besonders die guten. Und möge im neuen Jahr jemand zuhören, wenn du sie sagst." },
   { kind: "character", who: "Josef", when: "Josef, flüsternd", mood: "whispering, so as not to wake the baby", text: "Psst. Er schläft endlich. Bitte jetzt keine Engel mehr, nur für fünf Minuten." },
-  { kind: "character", who: "Josef", when: "Josef in Station 1 und 3", text: "Maria, der Tisch wackelt schon wieder. Aber gut, dann bauen wir eben einen neuen." },
-  { kind: "character", who: "Esel", when: "Der Esel auf dem Weg nach Bethlehem", text: "Noch ein Hügel? Ich bin ein Esel, kein Kamel. Na gut. Aber nur, weil Weihnachten ist." },
-  { kind: "character", who: "Wirt", when: "Die Wirte in der Herbergssuche", text: "Ein Zimmer? Heute? Ganz Bethlehem ist voll bis unters Dach! Höchstens noch der Stall hinten." },
-  { kind: "character", who: "Wirtin", when: "Die freundliche Wirtin", text: "Ach, ihr Armen, kommt herein. Im Stall ist es warm, und das Heu ist frisch." },
+  { kind: "character", who: "Der Esel", when: "Der Esel auf dem Weg nach Bethlehem", text: "Noch ein Hügel? Ich bin ein Esel, kein Kamel. Na gut. Aber nur, weil Weihnachten ist." },
+  { kind: "character", who: "Wirt Ezechiel", when: "Der Wirt in Bethlehem", text: "Ein Zimmer? Heute? Ganz Bethlehem ist voll bis unters Dach! Höchstens noch der Stall hinten." },
+  { kind: "character", who: "Wirtin Rahel", when: "Die freundliche Wirtin", text: "Ach, ihr Armen, kommt herein. Im Stall ist es warm, und das Heu ist frisch." },
   { kind: "character", who: "König Herodes", when: "Herodes bei den Sterndeutern", text: "Ein neuer König, sagt ihr? Wie reizend. Sagt mir doch Bescheid, wenn ihr ihn gefunden habt." },
-  { kind: "player", who: "Spieler", when: "Die bibelfeste Person ruft dazwischen", mood: "proud to know better", text: "So steht's aber nicht geschrieben!" },
 ];

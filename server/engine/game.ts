@@ -1,35 +1,32 @@
 // The game engine. Network-free: inputs arrive as method calls, state leaves through onChange.
-// Story steps are written as plain async code using the primitives below (say, task, listen …),
-// which makes stations easy to read and lets tests run whole games in milliseconds.
+// The story is a graph (server/story): run() walks it node by node. What a node means for the
+// group (a vote, someone stepping forward, the dice, a challenge) is shown with the primitives
+// below; what the answer does to the party is decided by the pure rules in story/rules.ts, the
+// same rules the tests walk exhaustively.
 //
 // Every primitive is a journaled step: its result (and the random state after it) is recorded.
 // A saved journal replays the story instantly up to where it stopped, which gives three things:
 // continuing after a server restart, undo (cut the journal, replay) and exact repeatability.
-import { HAND_SIZE, MAX_PLAYERS, MIN_PLAYERS, roleById, rolesFor, TRAITS, traitById } from "../content/cast.ts";
+import { HAND_SIZE, MAX_PLAYERS, MIN_PLAYERS, roleById, rolesFor, TRAITS, traitById, traitName } from "../content/cast.ts";
 import { SONGS, VERSES } from "../content/bible.ts";
-import { CHALLENGES, MAX_ATTEMPTS, type ChallengeId } from "../content/challenges.ts";
-import { LINES, STATION_IDS, STATION_TITLES, type StationId, type StationScript } from "../content/scripts.ts";
-import { characterOf, hasPlaceholder, render } from "./template.ts";
+import { ARROWS, CHALLENGES, HIDING_PLACES, MAX_ATTEMPTS, PASSWORDS, sheepClues, starPathLength, type ChallengeId } from "../content/challenges.ts";
 import { MOODS } from "../content/moods.ts";
 import type { History } from "../history.ts";
-import type { CharacterRole, Current, Keepsake, Narrator, Player, SpokenLine, StoryContext, TaskSpec, TaskView, Voice } from "./types.ts";
-import { pick, shuffle, speechMs, type Clock, type Rng } from "./util.ts";
-import { STATIONS } from "./stations.ts";
-
-export interface FamilyConfig {
-  players: { name: string; photo?: string }[];
-  memories: string[];
-  notes: string;
-}
+import { BLESSINGS, GRAPH, giftLine, revealLine, SCENES, START } from "../story/index.ts";
+import { ITEMS, ITEMS_EACH, itemById } from "../story/items.ts";
+import { apply, candidates, markFor, nodeLines, openOptions, resolve, rollResult, rollSetup, startState, targets, type Graph, type RollSetup } from "../story/rules.ts";
+import type { ItemId, Line, Option, Outcome, StoryNode, StoryState } from "../story/types.ts";
+import { isSimple, type Current, type Keepsake, type Player, type RollInfo, type SpokenLine, type TaskSpec, type TaskView, type Voice } from "./types.ts";
+import { capitalize, pick, shuffle, speechMs, type Clock, type Rng } from "./util.ts";
 
 /** One finished step: kind, result, random state afterwards. */
 export interface Entry { k: string; v: unknown; r?: number }
 
 /** Everything needed to rebuild a game (saved after every step). */
 export interface Snapshot {
-  v: 1;
+  v: 2;
   phase: Game["phase"];
-  players: Player[];
+  players: Omit<Player, "items" | "connected">[];
   seq: number;
   rng?: number;
   /** Random state when the story began. */
@@ -38,14 +35,15 @@ export interface Snapshot {
 }
 
 export interface GameOptions {
-  narrator: Narrator;
   clock: Clock;
   rng: Rng;
-  config?: FamilyConfig;
-  /** Remembers used jokes across evenings. */
+  /** Remembers used passwords and lines across evenings. */
   history?: History;
   /** Restore a saved game. */
   snapshot?: Snapshot;
+  /** Another story graph (tests). */
+  graph?: Graph;
+  start?: string;
   /** Whether a TV is connected that acknowledges spoken text. */
   tvConnected?: () => boolean;
   onChange?: (game: Game) => void;
@@ -56,76 +54,43 @@ export interface GameOptions {
   onUpcoming?: (lines: SpokenLine[]) => void;
 }
 
-/** Who reads which field of a station script. Prompts are shown, not read. */
-export function scriptLines(script: Record<string, unknown>): SpokenLine[] {
-  const out: SpokenLine[] = [];
-  const s = script as Record<string, any>;
-  const moods = scriptMoods(script);
-  const line = (text: string, kind: Voice, who: string) => out.push({ text, kind, who, mood: moods.get(text) });
-  for (const k of ["intro", "obstacle", "choir_text", "lantern_text", "closing"]) if (typeof s[k] === "string") line(s[k], "narrator", "Erzähler");
-  for (const k of ["gabriel_entrance", "angel_entrance"]) if (typeof s[k] === "string") line(s[k], "gabriel", "Gabriel");
-  if (typeof s.herod_entrance === "string") line(s.herod_entrance, "character", "König Herodes");
-  for (const k of ["innkeeper1", "innkeeper2"]) if (s[k]?.greeting) line(s[k].greeting, "character", s[k].name);
-  for (const k of ["ways_to_say", "solutions", "routes"]) for (const o of s[k] ?? []) if (o?.outcome) line(o.outcome, "narrator", "Erzähler");
-  // Prepared replies to the suggestions (offline scripts): spoken by the station's character.
-  const who: Record<string, [Voice, string]> = {
-    replies: [s.mary_question ? "gabriel" : s.shepherd_prompt ? "gabriel" : "character", s.mary_question || s.shepherd_prompt ? "Gabriel" : s.donkey_prompt ? "Der Esel" : s.herod_prompt ? "König Herodes" : "Erzähler"],
-    replies1: ["character", s.innkeeper1?.name ?? "Wirt"],
-    replies2: ["character", s.innkeeper2?.name ?? "Wirtin"],
-  };
-  for (const [k, [kind, name]] of Object.entries(who)) for (const r of Array.isArray(s[k]) ? s[k] : []) if (typeof r === "string") line(r, kind, name);
-  return out;
-}
-
-/**
- * Claude's moods for a station script ("moods": field name or option label → mood),
- * keyed by the text they belong to.
- */
-export function scriptMoods(script: Record<string, unknown>): Map<string, string> {
-  const s = script as Record<string, any>;
-  const out = new Map<string, string>();
-  for (const m of Array.isArray(s.moods) ? s.moods : []) {
-    const field = String(m?.field ?? "").trim(), mood = String(m?.mood ?? "").trim();
-    if (!field || !mood) continue;
-    if (typeof s[field] === "string") out.set(s[field], mood);
-    else if (s[field]?.greeting) out.set(s[field].greeting, mood);
-    for (const k of ["ways_to_say", "solutions", "routes"]) for (const o of s[k] ?? []) if (o?.label === field && o.outcome) out.set(o.outcome, mood);
-  }
-  return out;
-}
-
-/** Every fixed line of a game with this cast, in about the order it is spoken. */
-export function fixedLines(): SpokenLine[] {
-  const gabriel = (text: string, mood?: string): SpokenLine => ({ text, kind: "gabriel", who: "Gabriel", mood });
-  const out: SpokenLine[] = [gabriel(LINES.welcome, MOODS.welcome)];
-  STATION_IDS.forEach((id, i) => {
-    out.push({ text: `${STATION_TITLES[id].title}.`, kind: "narrator", who: "Erzähler", mood: MOODS.title });
-    const v = Object.values(VERSES)[i];
-    if (v) out.push({ text: v.text, kind: "narrator", who: "Erzähler", mood: MOODS.verse });
-  });
-  out.push({ text: VERSES.closing.text, kind: "narrator", who: "Erzähler", mood: MOODS.verse });
-  for (const c of Object.values(CHALLENGES) as { intro?: string; fail: string[]; rescue: string; success: string[] }[]) {
-    if (c.intro) out.push(gabriel(c.intro));
-    for (const t of [...c.success, ...c.fail, c.rescue]) out.push(gabriel(t, MOODS.result));
-  }
-  out.push(gabriel(LINES.end, MOODS.end), ...LINES.bibleReply.map((t) => gabriel(t, MOODS.bibleReply)));
-  return out;
-}
-
 /** Rough human time per interaction, used to estimate how long a real evening takes. */
 const HUMAN_MS: Record<string, number> = {
-  vote: 14000, pack: 14000, beat: 16000, pass: 6000, guess: 16000, tap: 7000, find: 25000,
-  sync: 9000, secret: 40000, route: 25000, memo: 8000,
-  listen: 20000, mishear: 7000, title: 5000, song: 150000,
+  vote: 14000, beat: 16000, pass: 6000, guess: 16000, tap: 7000, find: 25000, sync: 9000, secret: 40000, route: 35000,
+  spotlight: 12000, roll: 6000, item: 8000, dialogue: 15000, gift: 15000, memo: 8000, title: 5000, turn: 3500, dice: 4500, song: 150000,
 };
 
 const DEFAULT_TIMEOUT: Record<string, number> = {
-  vote: 75000, pack: 75000, beat: 90000, pass: 40000, guess: 75000, tap: 60000, find: 120000,
-  sync: 45000, secret: 150000, route: 120000,
+  vote: 75000, beat: 90000, pass: 40000, guess: 75000, tap: 60000, find: 120000, sync: 45000, secret: 150000, route: 150000,
+  spotlight: 75000, roll: 60000, item: 60000, dialogue: 120000, gift: 120000,
 };
 
+/** With a TV, a line waits for the TV (voice finished, or someone tapped Weiter after reading it). */
+const TV_LINE_MS = 10 * 60000;
+
 /** Kinds of steps that undo jumps back to: the moments where someone answers. */
-const UNDO_POINTS = new Set(["task", "listen", "song"]);
+const UNDO_POINTS = new Set(["task", "song"]);
+
+/** One sentence per challenge for the keepsake story: done, or done with heavenly help. */
+const CHALLENGE_LOG: Record<ChallengeId, [string, string]> = {
+  candles: ["Alle Kerzen leuchteten zugleich auf, und Gabriel fand sofort den Weg.", "Gabriel flog ein paar Runden um den Kirchturm, bis er das richtige Haus fand."],
+  donkey: ["Mit vereinten Kräften kam der Esel über den Pass.", "Der Esel kam über den Pass, aber nur, weil er es selbst so wollte."],
+  password: ["Das Losungswort wurde erraten, und die Tür ging auf.", "Das Losungswort wollte niemandem einfallen, aber die Tür ging trotzdem auf."],
+  sheepCount: ["Die Herde wurde genau gezählt.", "Beim Schafezählen war man sich nicht ganz einig."],
+  lostSheep: ["Das verlorene Schaf wurde gemeinsam gefunden.", "Das verlorene Schaf kam am Ende von selbst aus seinem Versteck."],
+  choir: ["Das Halleluja klang wie aus einem Mund.", "Das Halleluja klang eher wie ein Kanon, aber die Engel freuten sich trotzdem."],
+  lantern: ["Die Laterne ging von Hand zu Hand.", "Die Laterne ging von Hand zu Hand."],
+  starPath: ["Der Weg des Sterns wurde ohne einen einzigen Umweg gefunden.", "Den Weg des Sterns fand am Ende das älteste Kamel."],
+};
+
+/** All taps fall within the window: the group did it together. */
+const together = (v: TaskView) => {
+  const times = Object.values(v.result?.values ?? {}).map(Number);
+  return times.length === v.assignees.length && Math.max(...times) - Math.min(...times) <= (v.windowMs ?? 3000);
+};
+
+/** The plurality of the group picked the right option. */
+const groupRight = (v: TaskView) => v.result?.winner === String(v.answer);
 
 interface Pending {
   id: string;
@@ -137,59 +102,60 @@ export class Game {
   phase: "lobby" | "traits" | "story" | "end" = "lobby";
   current: Current = { kind: "lobby" };
   paused = false;
-  stationIndex = -1;
-  readonly log: string[] = [];
-  readonly keptMishears: string[] = [];
+  /** The chapter being played. */
+  chapter?: { index: number; title: string; subtitle: string; scene: string };
+  /** The party as the story sees it: items, flags, who is acting. */
+  story: StoryState = startState([]);
+  /** Sentences for the keepsake, per chapter. */
+  readonly chapters: { title: string; lines: string[] }[] = [];
   readonly blessings: Record<string, string> = {};
   keepsake?: Keepsake;
-  bibleLeft = 2;
   /** Test and tuning statistics. */
   readonly stats = {
-    actsByStation: {} as Record<string, Set<string>>,
-    mishearsByStation: {} as Record<string, number>,
-    speechesByPlayer: {} as Record<string, number>,
+    actsByChapter: {} as Record<number, Set<string>>,
     estimatedMs: 0,
-    narratorMs: 0,
     spoken: [] as { who: string; text: string }[],
     errors: [] as string[],
     failedAttempts: 0,
+    /** Every node walked, in order. */
+    path: [] as string[],
+    rolls: 0,
+    itemsUsed: 0,
   };
-  readonly config: FamilyConfig;
 
   private pending?: Pending;
   private pausedWaiters: (() => void)[] = [];
-  private pendingBible?: string;
-  private steerBack = false;
   private seq = 0;
   private stepSeq = 0;
   /** Step ids differ between game objects (after undo), so screens never mix up two steps. */
   private readonly prefix = `s${Date.now().toString(36).slice(-4)}${Math.floor(Math.random() * 1296).toString(36)}-`;
-  private stationId?: StationId;
   private journal: Entry[] = [];
   private cursor = 0;
   private storyRng?: number;
   private dead = false;
   private stepStarted = 0;
+  private logged = 0;
+  /** Who got the lantern in which order: the star path is walked in that order. */
+  private lanternChain?: string[];
+  private readonly graph: Graph;
 
   constructor(private opts: GameOptions) {
-    this.config = opts.config ?? { players: [], memories: [], notes: "" };
+    this.graph = opts.graph ?? GRAPH;
     const snap = opts.snapshot;
     if (snap) {
       this.seq = snap.seq;
-      for (const p of snap.players) this.players.push({ ...p, connected: !!p.bot, spoke: 0, item: undefined });
+      for (const p of snap.players) this.players.push({ ...p, packed: [...(p.packed ?? [])], items: [...(p.packed ?? [])], connected: !!p.bot });
       if (snap.rng !== undefined) this.rng.state = snap.rng;
       this.journal = structuredClone(snap.journal ?? []);
       this.storyRng = snap.storyRng;
-      // A story that had begun continues from the trait phase: run() replays the journal.
+      // A story that had begun continues from the setup phase: run() replays the journal.
       this.phase = snap.phase === "lobby" ? "lobby" : "traits";
       this.current = { kind: this.phase };
     }
   }
 
-  get narrator() { return this.opts.narrator; }
   get rng() { return this.opts.rng; }
   get clock() { return this.opts.clock; }
-  get history() { return this.opts.history; }
   /** True while a restored or undone game fast-forwards through its saved steps. */
   get replaying() { return this.cursor < this.journal.length; }
   get steps() { return this.journal.length; }
@@ -198,8 +164,8 @@ export class Game {
 
   /** Saved form of this game. */
   snapshot(): Snapshot {
-    const players = this.players.map(({ connected: _c, spoke: _s, item: _i, ...p }) => ({ ...p, connected: false, spoke: 0 }));
-    return { v: 1, phase: this.phase, players, seq: this.seq, rng: this.rng.state, storyRng: this.storyRng, journal: this.journal };
+    const players = this.players.map(({ connected: _c, items: _i, ...p }) => ({ ...p, packed: [...p.packed] }));
+    return { v: 2, phase: this.phase, players, seq: this.seq, rng: this.rng.state, storyRng: this.storyRng, journal: this.journal };
   }
 
   /** Where undo cuts the journal: the last finished moment someone answered. -1 if none. */
@@ -216,12 +182,12 @@ export class Game {
 
   // ---------------------------------------------------------------- lobby
 
-  addPlayer(name: string, opts: { photo?: string; bot?: boolean } = {}): Player {
+  addPlayer(name: string, opts: { bot?: boolean } = {}): Player {
     if (this.phase !== "lobby") throw new Error("Das Spiel läuft schon.");
     if (this.players.length >= MAX_PLAYERS) throw new Error(`Höchstens ${MAX_PLAYERS} Mitspieler.`);
     const clean = name.trim().slice(0, 24) || `Spieler ${this.players.length + 1}`;
-    if (this.players.some((p) => p.name === clean)) throw new Error("Dieser Name ist schon vergeben.");
-    const p: Player = { id: `p${++this.seq}`, name: clean, photo: opts.photo, bot: opts.bot, connected: true, spoke: 0 };
+    if (this.players.some((p) => p.name.toLowerCase() === clean.toLowerCase())) throw new Error("Dieser Name ist schon vergeben.");
+    const p: Player = { id: `p${++this.seq}`, name: clean, bot: opts.bot, connected: true, packed: [], items: [] };
     this.players.push(p);
     this.changed();
     return p;
@@ -269,13 +235,13 @@ export class Game {
         ? deck.slice(i * perPlayer, i * perPlayer + perPlayer)
         : Array.from({ length: perPlayer }, (_, k) => deck[(i * perPlayer + k) % deck.length]);
       p.traitId = undefined;
+      p.packed = [];
+      p.items = [];
     });
     this.phase = "traits";
     this.current = { kind: "traits" };
-    this.opts.narrator.prefetch?.("annunciation", this.ctx());
-    // Names and roles are known now: the whole fixed part of the evening can be voiced already.
-    this.announce([...fixedLines()]);
-    void this.planAhead();
+    // The beginning of the story is the same every evening: its voices can be made now.
+    this.announceAhead(this.opts.start ?? START, 6);
     this.changed();
   }
 
@@ -294,104 +260,319 @@ export class Game {
         if (free.length) o.hand = [...o.hand, pick(this.rng, free)];
       }
     }
-    this.announce([{ text: this.revealLine(p), kind: "gabriel", who: "Gabriel", mood: MOODS.introduction }]);
+    this.announce([{ text: revealLine(p.roleId, p.traitId), kind: "gabriel", who: "Gabriel", mood: MOODS.introduction },
+      { text: BLESSINGS[p.traitId as keyof typeof BLESSINGS], kind: "gabriel", who: "Gabriel", mood: MOODS.blessing }]);
     this.changed();
   }
 
-  allTraitsPicked() {
-    return this.players.length > 0 && this.players.every((p) => p.traitId);
+  /** Packs an item, or unpacks it again when tapped twice. Every item exists only once. */
+  pickItem(playerId: string, itemId: string) {
+    const p = this.player(playerId);
+    if (this.phase !== "traits") throw new Error("Jetzt wird nicht gepackt.");
+    if (!p.traitId) throw new Error("Zuerst eine Karte wählen.");
+    const item = itemById(itemId);
+    if (!item) throw new Error("Das gibt es nicht.");
+    if (p.packed.includes(item.id)) p.packed = p.packed.filter((i) => i !== item.id);
+    else {
+      if (this.players.some((o) => o.id !== p.id && o.packed.includes(item.id))) throw new Error("Das hat schon jemand eingepackt.");
+      if (p.packed.length >= ITEMS_EACH) throw new Error(`Höchstens ${ITEMS_EACH} Dinge.`);
+      p.packed = [...p.packed, item.id];
+      this.announce([{ text: giftLine(item.id), kind: "narrator", who: "Erzähler", mood: MOODS.gift }]);
+    }
+    p.items = [...p.packed];
+    this.changed();
   }
 
-  /** Narrators that can plan the whole evening do so now, so every line can be voiced early. */
-  private async planAhead() {
-    const plan = await this.opts.narrator.plan?.(this.ctx()).catch(() => undefined);
-    if (!plan) return;
-    for (const id of STATION_IDS) if (plan[id]) this.announce(scriptLines(plan[id] as Record<string, unknown>));
+  /** Items nobody has packed yet. */
+  freeItems(): ItemId[] {
+    const taken = new Set(this.players.flatMap((p) => p.packed));
+    return ITEMS.map((i) => i.id).filter((i) => !taken.has(i));
+  }
+
+  /** Card and two things for everyone: the story can start. */
+  allReady() {
+    return this.players.length > 0 && this.players.every((p) => p.traitId && p.packed.length === ITEMS_EACH);
   }
 
   // ---------------------------------------------------------------- story
 
   async run() {
-    if (this.phase !== "traits" || !this.allTraitsPicked()) throw new Error("Erst müssen alle eine Karte wählen.");
+    if (this.phase !== "traits" || !this.allReady()) throw new Error("Erst müssen alle eine Karte wählen und packen.");
     this.phase = "story";
     if (this.storyRng === undefined) this.storyRng = this.rng.state;
     else this.rng.state = this.storyRng;
-    this.announce([
-      { text: LINES.welcome, kind: "gabriel", who: "Gabriel", mood: MOODS.welcome },
-      ...this.orderedPlayers().map((p) => ({ text: this.revealLine(p), kind: "gabriel" as const, who: "Gabriel", mood: MOODS.introduction })),
-    ]);
-    await this.say("Gabriel", LINES.welcome, "gabriel", undefined, MOODS.welcome);
-    for (const p of this.orderedPlayers()) await this.say("Gabriel", this.revealLine(p), "gabriel", undefined, MOODS.introduction);
-    for (let i = 0; i < STATION_IDS.length; i++) {
-      this.stationIndex = i;
-      const id = STATION_IDS[i];
-      this.stationId = id;
-      this.stats.actsByStation[id] = new Set();
-      this.stats.mishearsByStation[id] = 0;
-      const t = STATION_TITLES[id];
-      await this.show({ kind: "title", id: this.nextId(), title: t.title, subtitle: t.subtitle, chapter: i + 1 }, HUMAN_MS.title);
-      const script = await this.narrate(`station:${id}`, () => this.opts.narrator.station(id, this.ctx()), "Gabriel blättert in seinen Notizen …");
-      this.announce(scriptLines(script as Record<string, unknown>));
-      this.moods = scriptMoods(script as Record<string, unknown>);
-      this.steerBack = false;
-      await STATIONS[id](this, script as never);
+    this.story = startState(this.orderedPlayers().map((p) => ({ id: p.id, roleId: p.roleId!, traitId: p.traitId as never, items: [...p.packed] })));
+    this.sync();
+    let id: string | null = this.opts.start ?? START;
+    while (id) {
+      const n: StoryNode | undefined = this.graph[id];
+      if (!n) { this.stats.errors.push(`missing node ${id}`); break; }
+      this.stats.path.push(id);
+      this.announceAhead(id, 3);
+      const outcome = await this.play(n);
+      const step = apply(n, this.story, outcome);
+      this.story = step.state;
+      this.sync();
+      for (const l of step.lines) await this.line(l);
+      id = step.next;
     }
     this.phase = "end";
-    await this.say("Gabriel", LINES.end, "gabriel", undefined, MOODS.end);
-    this.current = { kind: "end", id: this.nextId(), title: this.keepsake?.title ?? "Frohe Weihnachten" };
+    this.keepsake = this.makeKeepsake();
+    this.current = { kind: "end", id: this.nextId(), title: this.keepsake.title };
     this.changed();
   }
 
-  /** Lets stations kick off drafting of the next station in quiet moments. */
-  prefetchNext() {
-    if (this.replaying) return;
-    const next = STATION_IDS[this.stationIndex + 1];
-    if (!next) return;
-    const draft = this.opts.narrator.prefetch?.(next, this.ctx());
-    // Once the next station is drafted, its voice lines can be rendered too.
-    draft?.then((s) => s && this.announce(scriptLines(s as Record<string, unknown>))).catch(() => {});
+  /** Shows a node to the group and returns what happened. */
+  private async play(n: StoryNode): Promise<Outcome> {
+    const next: Outcome = { kind: "next" };
+    switch (n.kind) {
+      case "title": {
+        this.chapter = { index: n.chapter, title: n.title, subtitle: n.subtitle, scene: SCENES[n.chapter] ?? "lobby" };
+        this.chapters.push({ title: n.title, lines: [] });
+        this.stats.actsByChapter[n.chapter] = new Set();
+        await this.show({ kind: "title", id: this.nextId(), title: n.title, subtitle: n.subtitle, chapter: n.chapter, scene: this.chapter.scene, marks: [...this.story.marks] }, HUMAN_MS.title);
+        return next;
+      }
+      case "party":
+        for (const p of this.orderedPlayers()) await this.say("Gabriel", revealLine(p.roleId, p.traitId), "gabriel", p.id, MOODS.introduction);
+        return next;
+      case "say":
+        for (const l of n.lines) await this.line(l);
+        return next;
+      case "branch": case "end":
+        return next;
+      case "song":
+        await this.song(n.song);
+        return next;
+      case "verse":
+        await this.verse(n.verse);
+        return next;
+      case "vote": {
+        for (const l of n.lines ?? []) await this.line(l);
+        const open = openOptions(n.options, this.story);
+        const v = await this.task({ control: "vote", prompt: n.prompt, ...this.labels(n.options, open), assignees: this.allIds() });
+        return { kind: "option", index: open[Number(v.result!.winner)] };
+      }
+      case "spotlight": {
+        for (const l of n.lines ?? []) await this.line(l);
+        const c = candidates(n, this.story);
+        let who = c.auto ?? (c.ids.length === 1 ? c.ids[0] : undefined);
+        if (!who) {
+          const v = await this.task({
+            control: "spotlight", prompt: n.prompt, assignees: this.allIds(), people: c.ids,
+            options: c.ids.map((id) => this.player(id).name), marks: c.ids.map((id) => markFor(n.help, this.member(id))),
+          });
+          who = c.ids[Number(v.result!.winner)];
+        }
+        this.act(who);
+        await this.show({ kind: "turn", id: this.nextId(), actor: who, prompt: n.prompt }, HUMAN_MS.turn);
+        return { kind: "actor", id: who };
+      }
+      case "roll": return this.roll(n);
+      case "dialogue": {
+        for (const l of n.lines ?? []) await this.line(l);
+        const actor = this.story.actor!;
+        const open = openOptions(n.options, this.story);
+        const v = await this.task({ control: "dialogue", prompt: n.prompt, character: n.character, actor, ...this.labels(n.options, open), assignees: [actor] });
+        const index = open[Number(v.result!.winner)];
+        this.act(actor);
+        // The player reads their own sentence aloud; the TV shows it and does not speak it.
+        await this.say(capitalize(roleById(this.member(actor).roleId)?.the ?? ""), resolve(n.options[index].label, this.story), "player", actor);
+        return { kind: "option", index };
+      }
+      case "challenge":
+        return { kind: "challenge", success: await this.challenge(n.challenge) };
+      case "gifts": return this.gifts();
+      case "blessings":
+        for (const p of this.orderedPlayers()) {
+          const text = BLESSINGS[p.traitId as keyof typeof BLESSINGS];
+          this.blessings[p.id] = text;
+          await this.blessing(p.id, text);
+        }
+        return next;
+    }
   }
 
-  /** Tells the voice renderer what is coming. Never affects the game itself. */
-  announce(lines: SpokenLine[]) {
-    if (!this.opts.onUpcoming || this.replaying || this.dead) return;
-    const ready = lines.map((l) => ({ ...l, text: render(l.text ?? "", this.players).trim() })).filter((l) => l.text && !hasPlaceholder(l.text));
-    if (ready.length) this.opts.onUpcoming(ready);
+  /** Labels of the open options, with a small tag for options that are there because of something. */
+  private labels(options: Option[], open: number[]) {
+    return {
+      options: open.map((i) => resolve(options[i].label, this.story)),
+      tags: open.map((i) => options[i].tag ?? this.tagFor(options[i])),
+    };
   }
 
-  revealLine(p: Player): string {
-    const t = traitById(p.traitId)!;
-    return `${capital(characterOf(p))}, heute gespielt von ${p.name}: ${t.name}. ${t.good} Aber: ${t.bad}`;
-  }
-
-  // ---------------------------------------------------------------- primitives used by stations
-
-  /** Moods Claude wrote for the current station's lines, by their text. */
-  private moods = new Map<string, string>();
-
-  private moodFor(text: string): string | undefined {
-    if (this.moods.has(text)) return this.moods.get(text);
-    for (const [t, m] of this.moods) if (t && text.startsWith(t)) return m;
+  private tagFor(o: Option): string | undefined {
+    const c = o.if;
+    if (!c) return undefined;
+    if ("item" in c || "actorItem" in c) return itemById("item" in c ? c.item : c.actorItem)?.name;
+    if ("trait" in c) return traitById(c.trait)?.name;
+    if ("actorTrait" in c) return traitName(c.actorTrait, this.member(this.story.actor!)?.roleId);
     return undefined;
   }
 
-  async say(who: string, text: string, voice: Voice = "narrator", speakerId?: string, mood?: string, quote?: { speakerId: string; text: string; misheard?: boolean }) {
+  /** The acting person tries something: use an item for sure, or roll the dice. */
+  private async roll(n: Extract<StoryNode, { kind: "roll" }>): Promise<Outcome> {
+    for (const l of n.lines ?? []) await this.line(l);
+    const setup = rollSetup(n, this.story);
+    const info = this.rollInfo(setup);
+    const actor = setup.actor;
+    this.act(actor);
+    if (setup.items.length) {
+      const v = await this.task({
+        control: "item", prompt: n.prompt, actor, roll: info, assignees: [actor],
+        options: ["Würfeln", ...setup.items.map((it) => {
+          const item = itemById(it.item)!;
+          return `${item.icon} ${item.name} einsetzen${it.holder === actor ? "" : ` (von ${this.player(it.holder).name})`}`;
+        })],
+      });
+      const k = Number(v.result!.winner);
+      if (k > 0) {
+        const it = setup.items[k - 1];
+        const item = itemById(it.item)!;
+        this.stats.itemsUsed++;
+        this.addLog(resolve(`{Actor} setzte ${item.the} ein.`, this.story));
+        await this.show({ kind: "dice", id: this.nextId(), actor, dice: [], roll: info, value: 0, success: true, prompt: n.prompt, item: { holder: it.holder, name: item.name, icon: item.icon } }, HUMAN_MS.dice);
+        return { kind: "roll", success: true, item: it };
+      }
+    }
+    const v = await this.task({ control: "roll", prompt: n.prompt, actor, roll: info, label: "Würfeln", assignees: [actor] });
+    const dice = v.result!.dice!;
+    const r = rollResult(setup, dice);
+    this.stats.rolls++;
+    await this.show({ kind: "dice", id: this.nextId(), actor, dice, roll: info, value: r.value, success: r.success, prompt: n.prompt }, HUMAN_MS.dice);
+    return { kind: "roll", success: r.success };
+  }
+
+  private rollInfo(setup: RollSetup): RollInfo {
+    const m = this.member(setup.actor);
+    const role = roleById(m.roleId);
+    const reasons: string[] = [];
+    if (setup.mode === "adv") reasons.push(`${traitName(m.traitId, m.roleId)}: 2 Würfel, der bessere zählt`);
+    if (setup.mode === "dis") reasons.push(`${traitName(m.traitId, m.roleId)}: 2 Würfel, der schlechtere zählt`);
+    if (setup.bonus) reasons.push(`${role?.name ?? ""}: +${setup.bonus}`);
+    return { need: setup.need, mode: setup.mode, bonus: setup.bonus, reasons };
+  }
+
+  private async gifts(): Promise<Outcome> {
+    const own: Record<string, string[]> = {};
+    for (const m of this.story.members) own[m.id] = [...m.items.map((i) => `${itemById(i)?.icon ?? ""} ${itemById(i)?.name ?? i}`.trim()), "🎵 Ein Lied"];
+    this.announce(this.story.members.flatMap((m) => [...m.items, ""].map((i) => ({ text: giftLine(i as ItemId | ""), kind: "narrator" as Voice, who: "Erzähler", mood: MOODS.gift }))));
+    const v = await this.task({ control: "gift", prompt: "Was schenkst du dem Kind?", own, assignees: this.allIds() });
+    const gifts: Record<string, ItemId | ""> = {};
+    for (const m of this.story.members) gifts[m.id] = m.items[Number(v.result!.values?.[m.id] ?? 0)] ?? "";
+    for (const p of this.orderedPlayers()) {
+      this.act(p.id);
+      await this.say("Erzähler", giftLine(gifts[p.id]), "narrator", p.id, MOODS.gift);
+    }
+    return { kind: "gifts", gifts };
+  }
+
+  /** A line of the story, in the form for the acting person. */
+  private async line(l: Line) {
+    await this.say(l.who, resolve(l.text, this.story), l.voice, l.voice === "player" ? this.story.actor : undefined, l.mood);
+  }
+
+  // ---------------------------------------------------------------- challenges
+
+  private async challenge(key: ChallengeId): Promise<boolean> {
+    const all = this.allIds();
+    switch (key) {
+      case "candles":
+        return this.tries(key, () => ({ control: "sync", prompt: "Zündet eure Kerzen an, alle gleichzeitig!", label: "Kerze anzünden", windowMs: 3000, assignees: all }), together);
+      case "choir":
+        return this.tries(key, () => ({ control: "sync", prompt: "Halleluja! Alle gleichzeitig!", label: "Halleluja!", windowMs: 3000, assignees: all }), together);
+      case "donkey":
+        // A shared goal against the clock: fast tappers make up for slow ones.
+        return this.tries(key, () => ({ control: "beat", prompt: "Tippt alle so schnell ihr könnt, damit der Esel über den Pass kommt!", label: "Hü!", taps: 8, limitMs: 15000, assignees: all }),
+          (v) => Object.values(v.progress).reduce((a, b) => a + b, 0) >= (v.taps ?? 8) * v.assignees.length);
+      case "password": {
+        // One person knows the word and explains it, the others guess.
+        const holder = this.story.actor ?? this.orderedPlayers()[0].id;
+        const word = this.fresh("password", PASSWORDS);
+        const others = shuffle(this.rng, PASSWORDS.filter((w) => w !== word)).slice(0, 3);
+        const guessers = all.filter((id) => id !== holder);
+        return this.tries(key, () => {
+          const options = shuffle(this.rng, [word, ...others]);
+          return { control: "secret", prompt: `Welches Wort meint ${this.player(holder).name}?`, options, answer: options.indexOf(word), secret: { holder, word }, assignees: guessers.length ? guessers : all };
+        }, groupRight);
+      }
+      case "sheepCount":
+        return this.tries(key, () => {
+          const sheep = 14 + Math.floor(this.rng() * 15);
+          return { control: "guess", prompt: "Wie viele Schafe sind es?", min: 1, max: 60, start: 20, answer: sheep, sheep, assignees: all };
+        }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= 1));
+      case "lostSheep": {
+        // Every phone knows a different place where the sheep is not: talk it over.
+        const answer = Math.floor(this.rng() * HIDING_PLACES.length);
+        const order = shuffle(this.rng, HIDING_PLACES.map((_, i) => i));
+        return this.tries(key, (attempt) => ({
+          control: "find", prompt: "Wo versteckt sich das Schaf? Redet miteinander!", options: HIDING_PLACES, answer,
+          clues: sheepClues(HIDING_PLACES, answer, all, attempt, order), assignees: all,
+        }), groupRight);
+      }
+      case "lantern": {
+        const first = this.story.members.find((m) => roleById(m.roleId)?.group === "magus")?.id ?? all[0];
+        const v = await this.task({ control: "pass", prompt: "Gib die Laterne an jemanden weiter, der sie noch nicht hatte.", holder: first, assignees: all });
+        this.lanternChain = v.chain?.length ? v.chain : all;
+        this.addLog(CHALLENGE_LOG.lantern[0]);
+        await this.say("Gabriel", CHALLENGES.lantern.success[0], "gabriel", undefined, MOODS.result);
+        return true;
+      }
+      case "starPath": {
+        // The star shows the way; the group taps it in turn, in the order the lantern went round.
+        const route = Array.from({ length: starPathLength(all.length) }, () => Math.floor(this.rng() * ARROWS.length));
+        const turns = this.lanternChain ?? all;
+        return this.tries(key, () => ({ control: "route", prompt: "Tippt den Weg des Sterns ein, jeder einen Schritt, der Reihe nach!", options: ARROWS, route, turns, assignees: all }),
+          (v) => v.entries?.length === route.length && v.entries.every((d, i) => d === route[i]),
+          () => this.show({ kind: "memo", id: this.nextId(), prompt: "Merkt euch den Weg des Sterns!", items: route.map((d) => ARROWS[d]) }, 3000 + 900 * route.length));
+      }
+    }
+  }
+
+  /**
+   * A task the group can fail. Up to three tries; after a miss Gabriel says why and the group
+   * tries again. After the third miss Gabriel helps (the story takes the "fail" way).
+   */
+  async tries(id: ChallengeId, make: (attempt: number) => TaskSpec, ok: (v: TaskView) => boolean, before?: (attempt: number) => Promise<void>): Promise<boolean> {
+    const lines = CHALLENGES[id] as { intro?: string; fail: string[]; rescue: string; success: string[] };
+    if (lines.intro) await this.say("Gabriel", lines.intro, "gabriel");
+    for (let attempt = 1; ; attempt++) {
+      await before?.(attempt);
+      const view = await this.task({ ...make(attempt), attempt, attempts: MAX_ATTEMPTS });
+      const success = ok(view);
+      view.result!.success = success;
+      if (success) {
+        this.addLog(CHALLENGE_LOG[id][0]);
+        await this.say("Gabriel", this.fresh(`success:${id}`, lines.success), "gabriel", undefined, MOODS.result);
+        return true;
+      }
+      this.stats.failedAttempts++;
+      if (attempt >= MAX_ATTEMPTS) {
+        view.result!.rescued = true;
+        this.addLog(CHALLENGE_LOG[id][1]);
+        await this.say("Gabriel", lines.rescue, "gabriel", undefined, MOODS.result);
+        return false;
+      }
+      await this.say("Gabriel", lines.fail[Math.min(attempt - 1, lines.fail.length - 1)], "gabriel", undefined, MOODS.result);
+    }
+  }
+
+  // ---------------------------------------------------------------- primitives
+
+  async say(who: string, text: string, voice: Voice = "narrator", speakerId?: string, mood?: string) {
     const clean = this.text(text);
     if (!clean) return;
-    const r = await this.step("say", async () => {
+    await this.step("say", async () => {
       const id = this.nextId();
-      this.current = { kind: "say", id, who, voice, text: clean, speakerId, mood: mood ?? this.moodFor(text), quote };
+      // A player's own sentence is never spoken by the TV: they read it themselves.
+      this.current = { kind: "say", id, who, voice, text: clean, speakerId, mood, readAloud: voice === "player" || undefined };
       this.stats.spoken.push({ who, text: clean });
-      this.stats.estimatedMs += speechMs(clean);
-      this.changed();
       const ms = speechMs(clean);
-      await this.wait(id, this.tv() ? ms * 1.3 + 12000 : ms);
-      // A Bible interjection pressed during this line comes right after it.
-      const bible = this.pendingBible;
-      this.pendingBible = undefined;
-      return { bible };
+      this.stats.estimatedMs += ms;
+      this.changed();
+      await this.wait(id, this.tv() ? TV_LINE_MS : ms);
+      return null;
     });
-    if (r.bible) await this.bibleInterjection(r.bible);
   }
 
   async verse(key: keyof typeof VERSES) {
@@ -402,7 +583,7 @@ export class Game {
       const ms = speechMs(v.text) + 2000;
       this.stats.estimatedMs += ms;
       this.changed();
-      await this.wait(id, this.tv() ? ms * 1.3 + 12000 : ms);
+      await this.wait(id, this.tv() ? TV_LINE_MS : ms);
       return null;
     });
   }
@@ -417,31 +598,10 @@ export class Game {
     });
   }
 
-  /** A narrator call: shows "Gabriel denkt …" while it runs; its result is journaled. */
-  async narrate<T>(kind: string, work: () => Promise<T>, text: string): Promise<T> {
-    return this.step(kind, () => this.thinking(work(), text));
-  }
-
-  /** Shows "Gabriel denkt …" while a narrator call is still running. */
-  async thinking<T>(work: Promise<T>, text: string): Promise<T> {
-    let settled = false;
-    const started = Date.now();
-    work.finally(() => { settled = true; }).catch(() => {});
-    await Promise.resolve();
-    if (!settled) {
-      this.current = { kind: "thinking", id: this.nextId(), text };
-      this.changed();
-    }
-    const out = await work;
-    this.stats.narratorMs += Date.now() - started;
-    return out;
-  }
-
   async task(spec: TaskSpec): Promise<TaskView> {
     return this.step("task", async () => {
       const id = this.nextId();
       const view: TaskView = { ...spec, kind: "task", id, prompt: this.text(spec.prompt), done: [], progress: {}, chain: spec.holder ? [spec.holder] : undefined };
-      view.options = spec.options?.map((o) => this.text(o));
       if (spec.control === "route") view.entries = [];
       this.current = view;
       this.answers = {};
@@ -457,85 +617,8 @@ export class Game {
     });
   }
 
-  /**
-   * A task the group can fail. Up to three tries; after a miss Gabriel says why and the group
-   * tries again. The third try always counts, so the evening never gets stuck.
-   */
-  async challenge(id: ChallengeId, make: (attempt: number) => TaskSpec, ok: (v: TaskView) => boolean, before?: (attempt: number) => Promise<void>): Promise<TaskView> {
-    const lines = CHALLENGES[id] as { intro?: string; fail: string[]; rescue: string; success: string[] };
-    if (lines.intro) await this.say("Gabriel", lines.intro, "gabriel");
-    for (let attempt = 1; ; attempt++) {
-      await before?.(attempt);
-      const view = await this.task({ ...make(attempt), attempt, attempts: MAX_ATTEMPTS });
-      const success = ok(view);
-      view.result!.success = success;
-      if (success) {
-        this.addLog(`${this.challengeName(id)}: geschafft${attempt > 1 ? ` im ${attempt}. Versuch` : ""}.`);
-        await this.say("Gabriel", this.fresh(`success:${id}`, lines.success), "gabriel", undefined, MOODS.result);
-        return view;
-      }
-      this.stats.failedAttempts++;
-      if (attempt >= MAX_ATTEMPTS) {
-        view.result!.rescued = true;
-        this.addLog(`${this.challengeName(id)}: erst mit himmlischer Hilfe geschafft.`);
-        await this.say("Gabriel", lines.rescue, "gabriel", undefined, MOODS.result);
-        return view;
-      }
-      await this.say("Gabriel", lines.fail[Math.min(attempt - 1, lines.fail.length - 1)], "gabriel", undefined, MOODS.result);
-    }
-  }
-
-  private challengeName(id: ChallengeId): string {
-    return { candles: "Die Kerzen für Gabriel", donkey: "Der Esel am Pass", password: "Das Losungswort", lostSheep: "Das verlorene Schaf", choir: "Der Engelchor", starPath: "Der Weg des Sterns" }[id];
-  }
-
   /** Raw answers of the current task. */
   answers: Record<string, number | string> = {};
-
-  /** Someone speaks: the microphone opens only after they press "Jetzt sprechen". */
-  async listen(speakerId: string, prompt: string, suggestions: string[], character: string): Promise<string> {
-    const sugg = suggestions.map((s) => this.text(s)).filter(Boolean);
-    const heard = await this.step("listen", async () => {
-      const id = this.nextId();
-      this.current = { kind: "listen", id, speaker: speakerId, prompt: this.text(prompt), suggestions: sugg, partial: "", character, mic: false };
-      this.stats.estimatedMs += HUMAN_MS.listen;
-      this.changed();
-      // With a TV there is no hurry: the speaker presses the button when ready.
-      return ((await this.wait(id, this.tv() ? 240000 : 45000)) as string | undefined) ?? "";
-    });
-    const p = this.player(speakerId);
-    p.spoke++;
-    this.stats.speechesByPlayer[p.id] = (this.stats.speechesByPlayer[p.id] ?? 0) + 1;
-    this.act(p.id);
-    const text = heard.trim() || sugg[0] || "…";
-    this.addLog(`${p.name} (${characterOf(p)}) sagte zu ${character}: „${text}“`);
-    return text;
-  }
-
-  /**
-   * A speaking moment: the speaker says something (or taps a suggestion), Gabriel passes it on
-   * (sometimes misheard, and the mishear always stays), and the character answers what it heard.
-   */
-  async speech(args: { speakerId: string; prompt: string; suggestions: string[]; replies?: string[]; character: string; role: CharacterRole; situation: string; mishear: boolean; voice?: Voice }) {
-    const said = await this.listen(args.speakerId, args.prompt, args.suggestions, args.character);
-    const i = args.suggestions.map((s) => this.text(s)).indexOf(said);
-    const preparedReply = i >= 0 && args.replies?.[i] ? this.text(args.replies[i]) : undefined;
-    const req = { stationId: this.stationId!, character: args.character, role: args.role, situation: args.situation, speakerId: args.speakerId, said, mishear: args.mishear, preparedReply };
-    const r = await this.narrate("speech", () => this.opts.narrator.speech(req, this.ctx()), `${args.character} hört zu …`);
-    const voice = args.voice ?? "character";
-    const heard = this.text(r.heard);
-    const misheard = args.mishear && heard && heard.trim() !== said.trim();
-    this.announce([{ text: `Gabriel versteht: ${heard}`, kind: "gabriel", who: "Gabriel", mood: MOODS.misheard }, { text: r.reply, kind: voice, who: args.character, mood: r.mood }]);
-    if (misheard) {
-      this.stats.mishearsByStation[this.stationId!] = (this.stats.mishearsByStation[this.stationId!] ?? 0) + 1;
-      this.keptMishears.push(heard);
-      if (!this.replaying) this.opts.history?.mark("heard", heard);
-      this.addLog(`Gabriel verstand stattdessen „${heard}“, und so blieb es.`);
-      await this.show({ kind: "mishear", id: this.nextId(), speaker: args.speakerId, said, heard }, HUMAN_MS.mishear);
-    }
-    await this.say(args.character, r.reply, voice, undefined, r.mood, misheard ? { speakerId: args.speakerId, text: heard, misheard: true } : { speakerId: args.speakerId, text: said });
-    return { said, heard: misheard ? heard : said };
-  }
 
   async song(songId: keyof typeof SONGS) {
     const s = SONGS[songId];
@@ -557,7 +640,7 @@ export class Game {
       const ms = speechMs(clean) + 1500;
       this.stats.estimatedMs += ms;
       this.changed();
-      await this.wait(id, this.tv() ? ms * 1.3 + 12000 : ms);
+      await this.wait(id, this.tv() ? TV_LINE_MS : ms);
       return null;
     });
   }
@@ -600,9 +683,15 @@ export class Game {
         }
         break;
       }
-      case "vote": case "find": case "pack": case "secret": {
+      case "vote": case "find": case "secret": case "spotlight": case "item": case "dialogue": {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 0 || n >= (c.options?.length ?? 0)) return;
+        this.markDone(c, playerId, n);
+        break;
+      }
+      case "gift": {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 0 || n >= (c.own?.[playerId]?.length ?? 0)) return;
         this.markDone(c, playerId, n);
         break;
       }
@@ -616,7 +705,7 @@ export class Game {
         // When each person tapped, in game time since the task appeared.
         this.markDone(c, playerId, Math.round((Date.now() - this.stepStarted) / this.clock.scale));
         break;
-      case "tap":
+      case "tap": case "roll":
         this.markDone(c, playerId, 1);
         break;
     }
@@ -636,37 +725,20 @@ export class Game {
     this.changed();
   }
 
-  /** Final text from the TV's speech recognition (or a bot, or a typed answer). */
-  heard(stepId: string, text: string) {
-    if (!this.paused && this.current.kind === "listen" && this.current.id === stepId) this.resolvePending(stepId, text);
+  /** The TV finished reading a text aloud, or someone tapped Weiter after reading it. */
+  spoken(stepId: string) {
+    const c = this.current;
+    if (this.paused || !("id" in c) || c.id !== stepId) return;
+    if (c.kind === "say" || c.kind === "verse" || c.kind === "blessing") this.resolvePending(stepId);
   }
 
-  partial(stepId: string, text: string) {
-    if (this.current.kind === "listen" && this.current.id === stepId) {
-      this.current.partial = text.slice(0, 300);
+  /** The TV has no voice for this line: show "read aloud" and a Weiter button on the phones. */
+  readAloud(stepId: string) {
+    const c = this.current;
+    if ((c.kind === "say" || c.kind === "verse" || c.kind === "blessing") && c.id === stepId && !c.readAloud) {
+      c.readAloud = true;
       this.changed();
     }
-  }
-
-  /** The speaker pressed "Jetzt sprechen" (or the TV operator did, or the microphone gave up). */
-  mic(stepId: string, on: boolean, playerId?: string) {
-    const c = this.current;
-    if (this.paused || c.kind !== "listen" || c.id !== stepId) return;
-    if (playerId && playerId !== c.speaker) return;
-    c.mic = on;
-    if (on) c.partial = "";
-    this.changed();
-  }
-
-  /** The speaker tapped one of the suggestions on their phone. */
-  suggest(playerId: string, stepId: string, text: string) {
-    const c = this.current;
-    if (!this.paused && c.kind === "listen" && c.id === stepId && c.speaker === playerId && c.suggestions.includes(text)) this.resolvePending(stepId, text);
-  }
-
-  /** TV finished reading a text aloud. */
-  spoken(stepId: string) {
-    if (!this.paused) this.resolvePending(stepId);
   }
 
   /** Next verse (from any phone or the TV); after the last verse the song ends. */
@@ -685,18 +757,6 @@ export class Game {
     if (!this.paused && this.current.kind === "song" && this.current.id === stepId) this.resolvePending(stepId);
   }
 
-  bible(playerId: string) {
-    const p = this.player(playerId);
-    if (p.traitId !== "bible" || this.bibleLeft <= 0 || this.pendingBible || this.phase !== "story" || this.current.kind !== "say") return;
-    this.pendingBible = p.id;
-    this.changed();
-  }
-
-  /** Bible interjections still possible, counting one that is about to come. */
-  get bibleAvailable() {
-    return this.bibleLeft - (this.pendingBible ? 1 : 0);
-  }
-
   /** Game master: skip whatever is being waited for. */
   skip() {
     if (this.pending) this.resolvePending(this.pending.id);
@@ -713,10 +773,10 @@ export class Game {
     if (p) { p.connected = connected; this.changed(); }
   }
 
-  // ---------------------------------------------------------------- helpers for stations
+  // ---------------------------------------------------------------- helpers
 
   allIds() {
-    return this.players.map((p) => p.id);
+    return this.orderedPlayers().map((p) => p.id);
   }
 
   orderedPlayers() {
@@ -724,24 +784,9 @@ export class Game {
     return [...this.players].sort((a, b) => order.indexOf(a.roleId ?? "") - order.indexOf(b.roleId ?? ""));
   }
 
-  /** Who speaks next: a player of the wanted role group or trait, else whoever spoke least. */
-  speakerFor(prefer: { groups?: string[]; traits?: string[]; exclude?: string[] } = {}): Player {
-    const pool = this.players.filter((p) => !prefer.exclude?.includes(p.id));
-    const list = pool.length ? pool : this.players;
-    const least = (ps: Player[]) => [...ps].sort((a, b) => a.spoke - b.spoke || this.players.indexOf(a) - this.players.indexOf(b))[0];
-    for (const g of prefer.groups ?? []) {
-      const hit = list.filter((p) => roleById(p.roleId)?.group === g);
-      if (hit.length) return least(hit);
-    }
-    for (const t of prefer.traits ?? []) {
-      const hit = list.filter((p) => p.traitId === t);
-      if (hit.length) return least(hit);
-    }
-    return least(list);
-  }
-
-  playerWithTrait(traitId: string) {
-    return this.players.find((p) => p.traitId === traitId);
+  simple(playerId: string) {
+    const p = this.players.find((x) => x.id === playerId);
+    return !!p && isSimple(p.name);
   }
 
   /** A line nobody heard in an earlier round, if there is one. */
@@ -750,40 +795,17 @@ export class Game {
     return this.opts.history && !this.replaying ? this.opts.history.fresh(category, items, this.rng) : pick(this.rng, items);
   }
 
-  /** Personality colour for a station intro (offline narrator only; Claude writes its own). */
-  traitLine(lines: Record<string, string[]>): string {
-    if (this.opts.narrator.name !== "offline") return "";
-    const candidates = this.players.filter((p) => p.traitId && lines[p.traitId]);
-    if (!candidates.length) return "";
-    const p = pick(this.rng, candidates);
-    return render(this.fresh(`trait:${p.traitId}`, lines[p.traitId!]), this.players, { character: characterOf(p) });
-  }
-
   addLog(line: string) {
-    this.log.push(line);
+    const ch = this.chapters.at(-1);
+    if (ch) ch.lines.push(line);
     if (!this.replaying) this.opts.onLog?.(line);
   }
 
-  /** Renders placeholders; guards against stray template syntax reaching the TV. */
-  text(t: string, extra: Record<string, string> = {}): string {
-    const out = render(t ?? "", this.players, extra).trim();
-    if (hasPlaceholder(out)) this.stats.errors.push(`leftover placeholder: ${out}`);
+  /** Guards against stray template syntax reaching the TV. */
+  text(t: string): string {
+    const out = (t ?? "").trim();
+    if (/\{[A-Za-z_]+\}/.test(out)) this.stats.errors.push(`leftover placeholder: ${out}`);
     return out;
-  }
-
-  ctx(): StoryContext {
-    return {
-      players: this.orderedPlayers().map((p) => {
-        const t = traitById(p.traitId);
-        return { id: p.id, name: p.name, role: roleById(p.roleId)?.name ?? "Gast", trait: t && { name: t.name, good: t.good, bad: t.bad }, item: p.item };
-      }),
-      memories: this.config.memories,
-      notes: this.config.notes,
-      log: [...this.log],
-      keptMishears: [...this.keptMishears],
-      steerBack: this.steerBack,
-      avoid: this.opts.history?.list("heard").slice(-40) ?? [],
-    };
   }
 
   player(id: string): Player {
@@ -792,12 +814,69 @@ export class Game {
     return p;
   }
 
+  private member(id: string) {
+    const m = this.story.members.find((x) => x.id === id);
+    if (!m) throw new Error(`no member ${id}`);
+    return m;
+  }
+
   nextId() {
     return `${this.prefix}${++this.stepSeq}`;
   }
 
   act(playerId: string) {
-    if (this.stationId) this.stats.actsByStation[this.stationId]?.add(playerId);
+    if (this.chapter) this.stats.actsByChapter[this.chapter.index]?.add(playerId);
+  }
+
+  /** Carries the story's view of the party back to the players (items) and the keepsake (log). */
+  private sync() {
+    for (const m of this.story.members) {
+      const p = this.players.find((x) => x.id === m.id);
+      if (p) p.items = [...m.items];
+    }
+    while (this.logged < this.story.log.length) this.addLog(this.story.log[this.logged++]);
+  }
+
+  /** Tells the voice renderer what is coming: the lines of the next few nodes, every branch. */
+  private announceAhead(from: string, depth: number) {
+    if (!this.opts.onUpcoming || this.replaying || this.dead) return;
+    const out: SpokenLine[] = [];
+    const seen = new Set<string>();
+    let level = [from];
+    for (let d = 0; d < depth && level.length; d++) {
+      const nextLevel: string[] = [];
+      for (const id of level) {
+        const n = this.graph[id];
+        if (!n || seen.has(id)) continue;
+        seen.add(id);
+        for (const l of nodeLines(n)) out.push({ text: resolve(l.text, this.story), kind: l.voice, who: l.who, mood: l.mood });
+        if (n.kind === "challenge") {
+          const c = CHALLENGES[n.challenge] as { intro?: string; fail: string[]; rescue: string; success: string[] };
+          for (const t of [c.intro, ...c.success, ...c.fail, c.rescue]) if (t) out.push({ text: t, kind: "gabriel", who: "Gabriel", mood: t === c.intro ? undefined : MOODS.result });
+        }
+        nextLevel.push(...targets(n));
+      }
+      level = nextLevel;
+    }
+    this.announce(out.filter((l) => l.kind !== "player"));
+  }
+
+  announce(lines: SpokenLine[]) {
+    if (!this.opts.onUpcoming || this.replaying || this.dead) return;
+    const ready = lines.map((l) => ({ ...l, text: (l.text ?? "").trim() })).filter((l) => l.text && !/\{[A-Za-z_]+\}/.test(l.text));
+    if (ready.length) this.opts.onUpcoming(ready);
+  }
+
+  /** The keepsake: what happened in each chapter, and what everyone gave the child. */
+  private makeKeepsake(): Keepsake {
+    const paras = this.chapters.filter((c) => c.lines.length).map((c) => `${c.title}. ${c.lines.join(" ")}`);
+    const gifts = this.orderedPlayers().map((p) => {
+      const g = this.story.gifts[p.id];
+      const who = roleById(p.roleId)?.the ?? p.name;
+      return g ? `${who} schenkte ${itemById(g)?.the ?? g}` : `${who} schenkte ein Lied`;
+    });
+    if (gifts.length) paras.push(`${capitalize(gifts.join(", "))}.`);
+    return { title: "Unsere Reise nach Bethlehem", story: paras.join("\n\n") };
   }
 
   // ---------------------------------------------------------------- internals
@@ -899,34 +978,29 @@ export class Game {
     if (c.control === "sync" || c.control === "beat" || c.control === "route") return;
     for (const a of c.assignees) {
       if (c.done.includes(a)) continue;
-      if (c.control === "vote" || c.control === "find" || c.control === "pack" || c.control === "secret") this.answers[a] = Math.floor(this.rng() * (c.options?.length ?? 1));
-      else if (c.control === "guess") this.answers[a] = c.start ?? 10;
-      else this.answers[a] = 0;
+      switch (c.control) {
+        case "vote": case "find": case "secret": case "spotlight": case "dialogue":
+          this.answers[a] = Math.floor(this.rng() * (c.options?.length ?? 1));
+          break;
+        case "guess": this.answers[a] = c.start ?? 10; break;
+        case "roll": case "tap": this.answers[a] = 1; break;
+        // Nobody decided: roll the dice, give the first thing in the bag.
+        default: this.answers[a] = 0;
+      }
     }
   }
 
   private result(c: TaskView): TaskView["result"] {
-    if (c.control === "vote" || c.control === "find" || c.control === "secret") {
+    if (c.control === "vote" || c.control === "find" || c.control === "secret" || c.control === "spotlight" || c.control === "item" || c.control === "dialogue") {
       const counts = (c.options ?? []).map((_, i) => Object.values(this.answers).filter((v) => v === i).length);
       const max = Math.max(...counts);
       const top = counts.map((n, i) => (n === max ? i : -1)).filter((i) => i >= 0);
       return { counts, winner: String(pick(this.rng, top)), values: { ...this.answers } };
     }
+    if (c.control === "roll") {
+      const dice = Array.from({ length: c.roll?.mode === "normal" ? 1 : 2 }, () => 1 + Math.floor(this.rng() * 6));
+      return { dice, values: { ...this.answers } };
+    }
     return { values: { ...this.answers } };
   }
-
-  private async bibleInterjection(pid: string) {
-    const p = this.player(pid);
-    this.bibleLeft--;
-    this.steerBack = true;
-    this.act(pid);
-    await this.say(capital(characterOf(p)), LINES.bibleInterjection, "player", pid, MOODS.bibleInterjection);
-    await this.say("Gabriel", this.fresh("bibleReply", LINES.bibleReply), "gabriel", undefined, MOODS.bibleReply);
-  }
 }
-
-function capital(s: string) {
-  return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
-export type { StationScript };

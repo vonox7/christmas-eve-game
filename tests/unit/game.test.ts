@@ -1,17 +1,30 @@
-// Engine rules, one at a time, without playing a whole game.
+// Engine rules, one at a time, without playing a whole evening.
 import { describe, expect, test } from "bun:test";
 import { TRAITS } from "../../server/content/cast.ts";
-import { Game, scriptMoods } from "../../server/engine/game.ts";
-import type { TaskSpec, TaskView } from "../../server/engine/types.ts";
+import { Bots } from "../../server/engine/bots.ts";
+import { Game } from "../../server/engine/game.ts";
+import { isSimple, type TaskSpec, type TaskView } from "../../server/engine/types.ts";
 import { makeClock, seededRng } from "../../server/engine/util.ts";
-import { OfflineNarrator } from "../../server/narrator/offline.ts";
-import { NAMES } from "../helpers.ts";
+import { ITEMS } from "../../server/story/items.ts";
+import type { Graph } from "../../server/story/rules.ts";
+import { NAMES, simulate } from "../helpers.ts";
 
-function lobby(n: number, seed = 1) {
-  const g = new Game({ narrator: new OfflineNarrator(seededRng(seed)), clock: makeClock(0.001), rng: seededRng(seed) });
-  const roles = ["mary", "joseph", "shepherd", "magus", "shepherdess", "wise_woman", "shepherd_boy"];
-  for (let i = 0; i < n; i++) g.setRole(g.addPlayer(NAMES[i]).id, roles[i]);
+const ROLES = ["mary", "joseph", "shepherd", "magus", "shepherdess", "wise_woman", "shepherd_boy"];
+
+function lobby(n: number, seed = 1, extra: Partial<ConstructorParameters<typeof Game>[0]> = {}) {
+  const g = new Game({ clock: makeClock(0.001), rng: seededRng(seed), ...extra });
+  for (let i = 0; i < n; i++) g.setRole(g.addPlayer(NAMES[i]).id, ROLES[i]);
   return g;
+}
+
+/** Cards and items for everyone, as the phones would pick them. */
+function ready(g: Game) {
+  g.startTraits();
+  for (const p of g.players) {
+    const taken = new Set(g.players.map((x) => x.traitId));
+    g.pickTrait(p.id, p.hand!.find((t) => !taken.has(t))!);
+    for (let k = 0; k < 2; k++) g.pickItem(p.id, g.freeItems()[0]);
+  }
 }
 
 /** Starts a task and returns its live view, plus the promise of its end. */
@@ -22,10 +35,10 @@ async function startTask(g: Game, spec: Omit<TaskSpec, "assignees"> & { assignee
 }
 
 describe("lobby", () => {
-  test("names must be unique, seats are limited", () => {
+  test("names must be unique (also in other case), seats are limited", () => {
     const g = lobby(0);
     g.addPlayer("Anna");
-    expect(() => g.addPlayer("Anna")).toThrow("vergeben");
+    expect(() => g.addPlayer("anna")).toThrow("vergeben");
     for (const n of ["B", "C", "D", "E", "F", "G"]) g.addPlayer(n);
     expect(() => g.addPlayer("H")).toThrow("Höchstens 7");
   });
@@ -46,6 +59,15 @@ describe("lobby", () => {
     expect(lobby(2).rolesOnOffer().map((r) => r.id)).toEqual(["mary", "joseph", "shepherd", "magus"]);
     expect(lobby(6).rolesOnOffer()).toHaveLength(6);
   });
+  test("Mama and Papa get the simple phone", () => {
+    for (const n of ["Mama", "papa", " PAPA "]) expect(isSimple(n)).toBe(true);
+    for (const n of ["Mamamia", "Oma", "Papa Joe"]) expect(isSimple(n)).toBe(false);
+    const g = lobby(0);
+    const m = g.addPlayer("Mama");
+    const v = g.addPlayer("Valentin");
+    expect(g.simple(m.id)).toBe(true);
+    expect(g.simple(v.id)).toBe(false);
+  });
 });
 
 describe("personality cards", () => {
@@ -63,7 +85,6 @@ describe("personality cards", () => {
           expect(free.length, `seed ${seed}`).toBeGreaterThan(0);
           g.pickTrait(p.id, free[free.length - 1]);
         }
-        expect(g.allTraitsPicked()).toBe(true);
         expect(new Set(g.players.map((p) => p.traitId)).size).toBe(n);
       }
     });
@@ -79,6 +100,36 @@ describe("personality cards", () => {
       g.pickTrait(a.id, shared);
       expect(() => g.pickTrait(b.id, shared)).toThrow("schon");
     }
+  });
+});
+
+describe("packing", () => {
+  test("two things each, every thing only once, tap again to unpack", () => {
+    const g = lobby(2);
+    g.startTraits();
+    const [a, b] = g.players;
+    expect(() => g.pickItem(a.id, "seil")).toThrow("Karte");
+    g.pickTrait(a.id, a.hand![0]);
+    g.pickTrait(b.id, b.hand![0]);
+    g.pickItem(a.id, "seil");
+    expect(() => g.pickItem(b.id, "seil")).toThrow("schon jemand");
+    g.pickItem(a.id, "brot");
+    expect(() => g.pickItem(a.id, "honig")).toThrow("Höchstens 2");
+    g.pickItem(a.id, "seil");
+    expect(a.packed).toEqual(["brot"]);
+    g.pickItem(b.id, "seil");
+    expect(() => g.pickItem(a.id, "gibtsnicht")).toThrow();
+    expect(g.allReady()).toBe(false);
+    g.pickItem(a.id, "honig");
+    g.pickItem(b.id, "decke");
+    expect(g.allReady()).toBe(true);
+    expect(g.freeItems()).toHaveLength(ITEMS.length - 4);
+  });
+  test("seven players can always pack: there are exactly enough things", () => {
+    const g = lobby(7);
+    ready(g);
+    expect(g.allReady()).toBe(true);
+    expect(g.freeItems()).toEqual([]);
   });
 });
 
@@ -108,16 +159,25 @@ describe("tasks", () => {
     const r = await done;
     expect(Object.values(r.result!.values!)).toEqual([50, 1]);
   });
-  test("beat needs the given number of taps per player", async () => {
+  test("gift: everyone picks from their own bag", async () => {
     const g = lobby(2);
-    const { view, done } = await startTask(g, { control: "beat", prompt: "?", taps: 3 });
     const [a, b] = g.allIds();
-    for (let i = 0; i < 5; i++) g.answer(a, view.id, 1);
-    expect(view.progress[a]).toBe(3);
-    expect(view.done).toEqual([a]);
-    for (let i = 0; i < 3; i++) g.answer(b, view.id, 1);
-    await done;
-    expect(view.done).toEqual([a, b]);
+    const { view, done } = await startTask(g, { control: "gift", prompt: "?", own: { [a]: ["Seil", "Lied"], [b]: ["Lied"] } });
+    g.answer(b, view.id, 1); // b has only one choice
+    g.answer(a, view.id, 1);
+    g.answer(b, view.id, 0);
+    expect((await done).result!.values).toEqual({ [a]: 1, [b]: 0 });
+  });
+  test("roll: the dice are rolled when the acting person taps (one or two)", async () => {
+    const g = lobby(2);
+    const [a] = g.allIds();
+    for (const mode of ["normal", "adv"] as const) {
+      const { view, done } = await startTask(g, { control: "roll", prompt: "?", assignees: [a], roll: { need: 4, mode, bonus: 0, reasons: [] } });
+      g.answer(a, view.id, 1);
+      const dice = (await done).result!.dice!;
+      expect(dice).toHaveLength(mode === "normal" ? 1 : 2);
+      for (const d of dice) expect(d).toBeOneOf([1, 2, 3, 4, 5, 6]);
+    }
   });
   test("lantern: only the holder passes, nobody gets it twice", async () => {
     const g = lobby(3);
@@ -134,58 +194,52 @@ describe("tasks", () => {
   });
   test("a timeout fills in sensible answers so the story goes on", async () => {
     const g = lobby(3);
-    const r = await g.task({ control: "pack", prompt: "?", options: ["Brot", "Decke"], assignees: g.allIds(), timeoutMs: 50 });
+    const r = await g.task({ control: "vote", prompt: "?", options: ["Brot", "Decke"], assignees: g.allIds(), timeoutMs: 50 });
     expect(Object.keys(r.result!.values!)).toHaveLength(3);
     for (const v of Object.values(r.result!.values!)) expect([0, 1]).toContain(v as number);
-  });
-  test("answer to reveal travels with the result", async () => {
-    const g = lobby(2);
-    const r = await g.task({ control: "find", prompt: "?", options: ["a", "b", "c"], answer: 2, assignees: g.allIds(), timeoutMs: 20 });
-    expect(r.result?.answer).toBe(2);
+    // Nobody decided about the item: roll the dice instead.
+    const i = await g.task({ control: "item", prompt: "?", options: ["Würfeln", "Seil einsetzen"], assignees: [g.allIds()[0]], timeoutMs: 20 });
+    expect(i.result!.winner).toBe("0");
   });
 });
 
-describe("speaking", () => {
-  test("a suggestion tapped on the phone counts as said, but only from the speaker", async () => {
-    const g = lobby(2);
-    const [a, b] = g.allIds();
-    const said = g.listen(a, "Sag was", ["Hallo Wirt", "Guten Abend"], "Wirt");
+describe("reading aloud", () => {
+  test("without a voice the TV asks to read aloud; Weiter (or the TV) moves on", async () => {
+    const g = lobby(2, 1, { tvConnected: () => true });
+    const said = g.say("Erzähler", "Es war einmal.");
     await Bun.sleep(0);
-    const c = g.current as { id: string };
-    g.suggest(b, c.id, "Hallo Wirt");
-    g.suggest(a, c.id, "Etwas anderes");
-    g.suggest(a, c.id, "Guten Abend");
-    expect(await said).toBe("Guten Abend");
+    const c = g.current;
+    if (c.kind !== "say") throw new Error("no say");
+    expect(c.readAloud).toBeUndefined();
+    g.readAloud("other-step");
+    expect(c.readAloud).toBeUndefined();
+    g.readAloud(c.id);
+    expect(c.readAloud).toBe(true);
+    // With a TV there is no timer: it waits for Weiter.
+    await Bun.sleep(30);
+    expect(g.current).toBe(c);
+    g.spoken(c.id);
+    await said;
   });
-  test("silence falls back to the first suggestion", async () => {
-    const g = lobby(2);
-    const said = g.listen(g.allIds()[0], "Sag was", ["Hallo Wirt"], "Wirt");
+  test("a player's own sentence is never voiced: it is read aloud from the start", async () => {
+    const g = lobby(2, 1, { tvConnected: () => true });
+    const said = g.say("Maria", "Hallo!", "player", g.allIds()[0]);
     await Bun.sleep(0);
-    g.heard((g.current as { id: string }).id, "   ");
-    expect(await said).toBe("Hallo Wirt");
-  });
-});
-
-describe("moods", () => {
-  test("Claude's moods are matched to fields, innkeepers and answer options", () => {
-    const m = scriptMoods({
-      intro: "Es war Nacht.", innkeeper1: { name: "Benjamin", greeting: "Voll!" },
-      routes: [{ label: "Links", outcome: "Sie gingen links." }],
-      moods: [{ field: "intro", mood: "leise" }, { field: "innkeeper1", mood: "genervt" }, { field: "Links", mood: "zuversichtlich" }, { field: "gibtsnicht", mood: "x" }],
-    });
-    expect([...m]).toEqual([["Es war Nacht.", "leise"], ["Voll!", "genervt"], ["Sie gingen links.", "zuversichtlich"]]);
-    expect(scriptMoods({ intro: "x" }).size).toBe(0);
+    const c = g.current;
+    if (c.kind !== "say") throw new Error("no say");
+    expect(c.readAloud).toBe(true);
+    g.spoken(c.id);
+    await said;
   });
 });
 
 describe("sing-along", () => {
-  test("any phone turns to the next verse; after the last one the song ends", async () => {
+  test("next verse; after the last one the song ends", async () => {
     const g = lobby(2);
     const done = g.song("o_how_joyfully");
     await Bun.sleep(0);
     const c = g.current;
     if (c.kind !== "song") throw new Error("no song");
-    expect(c.verse).toBe(0);
     g.previousVerse(c.id);
     expect(c.verse).toBe(0);
     g.continueSong(c.id);
@@ -209,25 +263,13 @@ describe("sing-along", () => {
 });
 
 describe("challenges", () => {
-  test("a missed challenge is tried again, and the third try always counts", async () => {
+  test("a missed challenge is tried again; after the third miss Gabriel helps (fail way)", async () => {
     const g = lobby(2);
     const tries: number[] = [];
-    const run = g.challenge("candles", (attempt) => { tries.push(attempt); return { control: "sync", prompt: "?", assignees: g.allIds(), timeoutMs: 20 }; }, () => false);
-    const v = await run;
+    const ok = await g.tries("candles", (attempt) => { tries.push(attempt); return { control: "sync", prompt: "?", assignees: g.allIds(), timeoutMs: 20 }; }, () => false);
     expect(tries).toEqual([1, 2, 3]);
-    expect(v.result?.success).toBe(false);
-    expect(v.result?.rescued).toBe(true);
-    expect(g.log.at(-1)).toContain("himmlischer Hilfe");
-  });
-  test("taps together pass, taps far apart do not", async () => {
-    const g = lobby(2);
-    const [a, b] = g.allIds();
-    const { view, done } = await startTask(g, { control: "sync", prompt: "?", windowMs: 3000 });
-    g.answer(a, view.id, 1);
-    g.answer(b, view.id, 1);
-    const r = await done;
-    const t = Object.values(r.result!.values!).map(Number);
-    expect(Math.max(...t) - Math.min(...t)).toBeLessThan(3000);
+    expect(ok).toBe(false);
+    expect(g.stats.failedAttempts).toBe(3);
   });
   test("star path: only the player whose turn it is may tap, a wrong turn ends the try", async () => {
     const g = lobby(3);
@@ -249,12 +291,11 @@ describe("challenges", () => {
     expect(view.progress[a]).toBe(6);
   });
   test("lost sheep hints: the first try leaves two places open, later tries only one", async () => {
-    const { sheepClues } = await import("../../server/content/challenges.ts");
-    const places = ["Hinter dem Busch", "Am Brunnen", "Unter dem Olivenbaum", "Hinter dem Felsen", "Beim Lagerfeuer", "Im Heuhaufen"];
+    const { sheepClues, HIDING_PLACES } = await import("../../server/content/challenges.ts");
     for (const n of [2, 3, 7]) {
       const ids = Array.from({ length: n }, (_, i) => `p${i}`);
-      const first = sheepClues(places, 2, ids, 1, [0, 1, 2, 3, 4, 5]);
-      const later = sheepClues(places, 2, ids, 2, [0, 1, 2, 3, 4, 5]);
+      const first = sheepClues(HIDING_PLACES, 2, ids, 1, [0, 1, 2, 3, 4, 5]);
+      const later = sheepClues(HIDING_PLACES, 2, ids, 2, [0, 1, 2, 3, 4, 5]);
       for (const id of ids) expect(first[id].length).toBeGreaterThan(0);
       expect(new Set(Object.values(first).flat()).size).toBe(4);
       expect(new Set(Object.values(later).flat()).size).toBe(5);
@@ -263,21 +304,43 @@ describe("challenges", () => {
   });
 });
 
-describe("speaking: the microphone waits for the button", () => {
-  test("only the speaker (or the TV) opens the microphone", async () => {
-    const g = lobby(2);
-    const [a, b] = g.allIds();
-    const said = g.listen(a, "Sag was", ["Hallo"], "Wirt");
-    await Bun.sleep(0);
-    const c = g.current;
-    if (c.kind !== "listen") throw new Error("no listen");
-    expect(c.mic).toBe(false);
-    g.mic(c.id, true, b);
-    expect(c.mic).toBe(false);
-    g.mic(c.id, true, a);
-    expect(c.mic).toBe(true);
-    g.heard(c.id, "Guten Abend");
-    expect(await said).toBe("Guten Abend");
+describe("the story on a small graph", () => {
+  // Someone steps forward, tries something (item or dice), and says something.
+  const graph: Graph = {
+    s: { id: "s", kind: "title", chapter: 1, title: "T", subtitle: "", next: "who" },
+    who: { id: "who", kind: "spotlight", prompt: "Wer?", help: { items: ["seil"] }, next: "try" },
+    try: { id: "try", kind: "roll", prompt: "Klappt es?", need: 4, help: { items: ["seil"], traits: ["dreamer"] }, success: "talk", fail: "talk" },
+    talk: { id: "talk", kind: "dialogue", character: "Wirt", prompt: "Was sagst du?", options: [{ label: { m: "Ich bin müde.", f: "Ich bin auch müde." }, next: "end" }] },
+    end: { id: "end", kind: "end" },
+  };
+  async function play(seed: number, itemRate: number) {
+    let bots: Bots | undefined;
+    const g = new Game({ clock: makeClock(0.0005), rng: seededRng(seed), graph, start: "s", onChange: () => bots?.react() });
+    bots = new Bots(g, { rng: seededRng(seed), itemRate, autoSong: true });
+    for (let i = 0; i < 3; i++) g.setRole(g.addPlayer(NAMES[i], { bot: true }).id, ROLES[i]);
+    g.startTraits();
+    for (let i = 0; i < 2000 && !g.allReady(); i++) await g.clock.sleep(50);
+    // Make sure someone has the rope.
+    const holder = g.players.find((p) => p.packed.includes("seil"));
+    if (!holder) { const p = g.players[0]; g.pickItem(p.id, p.packed[0]); g.pickItem(p.id, "seil"); }
+    await g.run();
+    return g;
+  }
+  test("using the rope: sure success, and the rope is gone", async () => {
+    const g = await play(3, 1);
+    expect(g.stats.errors).toEqual([]);
+    expect(g.stats.itemsUsed).toBe(1);
+    expect(g.players.some((p) => p.items.includes("seil"))).toBe(false);
+    expect(g.chapters[0].lines.join(" ")).toContain("das Seil ein");
+  });
+  test("rolling instead: the rope stays, and the sentence fits the role", async () => {
+    const g = await play(4, 0);
+    expect(g.stats.rolls).toBe(1);
+    expect(g.players.some((p) => p.items.includes("seil"))).toBe(true);
+    const own = g.stats.spoken.at(-1)!;
+    expect(["Ich bin müde.", "Ich bin auch müde."]).toContain(own.text);
+    const actor = g.story.actor!;
+    expect(own.text).toBe(g.player(actor).roleId === "mary" ? "Ich bin auch müde." : "Ich bin müde.");
   });
 });
 
@@ -297,36 +360,32 @@ describe("pause, save, undo", () => {
   });
 
   test("a saved game replays to the same point, and undo asks the last question again", async () => {
-    const { simulate } = await import("../helpers.ts");
-    const { Bots } = await import("../../server/engine/bots.ts");
     const done = await simulate({ players: 3, seed: 4 });
     const snap = done.snapshot();
-    expect(snap.journal.length).toBeGreaterThan(50);
+    expect(snap.journal.length).toBeGreaterThan(100);
+    expect(snap.players.every((p) => p.packed.length === 2)).toBe(true);
 
     // Restore the finished game: it replays without waiting and ends identically.
-    const replay = new Game({ narrator: new OfflineNarrator(seededRng(99)), clock: makeClock(1), rng: seededRng(1), snapshot: structuredClone(snap) });
+    const replay = new Game({ clock: makeClock(1), rng: seededRng(1), snapshot: structuredClone(snap) });
     const started = Date.now();
     await replay.run();
     expect(Date.now() - started).toBeLessThan(1000);
     expect(replay.phase).toBe("end");
-    expect(replay.log).toEqual(done.log);
-    expect(replay.keptMishears).toEqual(done.keptMishears);
-    expect(replay.players.map((p) => p.item)).toEqual(done.players.map((p) => p.item));
+    expect(replay.stats.path).toEqual(done.stats.path);
+    expect(replay.story).toEqual(done.story);
+    expect(replay.players.map((p) => p.items)).toEqual(done.players.map((p) => p.items));
     expect(replay.keepsake).toEqual(done.keepsake);
 
     // Undo: cut at the last answered step; the game continues live exactly there.
     const at = Game.undoIndex(snap.journal);
-    expect(["task", "listen", "song"]).toContain(snap.journal[at].k);
+    expect(["task", "song"]).toContain(snap.journal[at].k);
     const cut = { ...structuredClone(snap), journal: snap.journal.slice(0, at) };
-    let bots: InstanceType<typeof Bots> | undefined;
-    const again = new Game({ narrator: new OfflineNarrator(seededRng(5)), clock: makeClock(0.0005), rng: seededRng(1), snapshot: cut, onChange: () => bots?.react() });
-    bots = new Bots(again, { rng: seededRng(8), speakForEveryone: true, autoSong: true });
-    const kinds: string[] = [];
-    const watch = setInterval(() => kinds.push(again.current.kind), 0);
+    let bots: Bots | undefined;
+    const again = new Game({ clock: makeClock(0.0005), rng: seededRng(1), snapshot: cut, onChange: () => bots?.react() });
+    bots = new Bots(again, { rng: seededRng(8), autoSong: true });
     await again.run();
-    clearInterval(watch);
     expect(again.phase).toBe("end");
-    expect(again.log.slice(0, 5)).toEqual(done.log.slice(0, 5));
+    expect(again.stats.path.slice(0, 50)).toEqual(done.stats.path.slice(0, 50));
   });
 
   test("a stopped game object never continues", async () => {
@@ -338,3 +397,6 @@ describe("pause, save, undo", () => {
     expect(r).toBe("stopped");
   });
 });
+
+// Keep the helper used even when a test above is skipped.
+void ready;

@@ -10,8 +10,7 @@ import type { ClientState } from "../client/types.ts";
 export interface DemoEntry { key: string; state: ClientState; you: string | null }
 
 const app = createApp({
-  port: 0, narrator: "offline", scale: 0.03, bots: 4, fakeTv: true, seed: 7, saveStories: false, quiet: true, voice: new Voice({ engine: "off" }),
-  config: { players: [{ name: "Oma" }, { name: "Opa" }, { name: "Mama" }], memories: [], notes: "" },
+  port: 0, scale: 0.03, bots: 4, fakeTv: true, seed: 7, saveStories: false, quiet: true, voice: new Voice({ engine: "off" }),
 });
 const entries: DemoEntry[] = [];
 const seen = new Set<string>();
@@ -21,8 +20,8 @@ function keyOf(s: ClientState): string {
   const c = s.current;
   switch (c.kind) {
     case "task": return `task-${c.control}${c.attempt && c.attempt > 1 ? "-retry" : ""}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
-    case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}${c.quote ? "-quote" : ""}`;
-    case "listen": return `listen${c.mic ? "-mic" : ""}${c.partial ? "-partial" : ""}`;
+    case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}`;
+    case "dice": return `dice${c.item ? "-item" : c.dice.length > 1 ? "-two" : ""}-${c.success ? "success" : "fail"}`;
     default: return s.phase === "end" ? `end-${c.kind}` : c.kind;
   }
 }
@@ -35,9 +34,10 @@ function youFor(s: ClientState): string | null {
     if (c.control === "route") { const turns = c.turns ?? c.assignees; return turns[(c.entries?.length ?? 0) % turns.length]; }
     return c.assignees.find((id) => !c.done.includes(id)) ?? c.assignees[0];
   }
-  if (c.kind === "listen") return c.speaker;
+  if (c.kind === "turn" || c.kind === "dice") return c.actor;
+  if (c.kind === "say" && c.speakerId) return c.speakerId;
   if (c.kind === "blessing") return c.playerId;
-  if (s.phase === "traits") return s.players.find((p) => !p.trait)?.id ?? s.players[0].id;
+  if (s.phase === "traits") return s.players.find((p) => !p.trait || p.packed.length < 2)?.id ?? s.players[0].id;
   return s.players[0]?.id ?? null;
 }
 
@@ -69,8 +69,10 @@ ws.onmessage = (e) => {
   }
   if (s.phase === "traits") {
     keep("traits-choose", s);
-    const chosen = s.players.find((p) => p.trait);
-    if (chosen) keep("trait-chosen", s, chosen.id);
+    const packing = s.players.find((p) => p.trait && p.packed.length < 2);
+    if (packing) keep("items-choose", s, packing.id);
+    const packed = s.players.find((p) => p.packed.length === 2);
+    if (packed) keep("items-packed", s, packed.id);
     return;
   }
   keep(keyOf(s), s);
@@ -82,15 +84,24 @@ await Promise.race([done, Bun.sleep(120_000)]);
 // A paused screen, made from the first story state.
 const story = entries.find((e) => e.key === "say-narrator");
 if (story) entries.push({ key: "pause", state: { ...clone(story.state), paused: true }, you: story.you });
-const say = entries.find((e) => e.key === "say-gabriel-after-task");
-if (say) entries.push({ key: "thinking", state: { ...clone(say.state), current: { kind: "thinking", id: "demo-thinking", text: "Gabriel blättert in seinen Notizen …" } }, you: say.you });
-// The speaker pressed "Jetzt sprechen" (bots never do), the password holder's phone, the menu.
-const listen = entries.find((e) => e.key === "listen");
-if (listen && listen.state.current.kind === "listen") {
-  entries.push({ key: "listen-mic", state: { ...clone(listen.state), current: { ...listen.state.current, mic: true, partial: "Wir suchen ein Zimmer für" } }, you: listen.you });
+// No voice for a line: the TV asks to read it aloud, helper phones show Weiter.
+const gabriel = entries.find((e) => e.key === "say-gabriel");
+if (gabriel && gabriel.state.current.kind === "say") {
+  entries.push({ key: "say-read-aloud", state: { ...clone(gabriel.state), current: { ...gabriel.state.current, readAloud: true } }, you: gabriel.you });
 }
+// The password holder's phone.
 const secret = entries.find((e) => e.key === "task-secret");
 if (secret && secret.state.current.kind === "task") entries.push({ key: "task-secret-holder", state: clone(secret.state), you: secret.state.current.secret?.holder ?? null });
+// The same screens on Mama's phone: no menu, no Weiter, no song buttons.
+for (const key of ["say-read-aloud", "song", "task-vote", "task-spotlight", "task-roll"]) {
+  const e = entries.find((x) => x.key === key);
+  if (!e) continue;
+  const state = clone(e.state);
+  const me = state.players.find((p) => p.id === e.you) ?? state.players[0];
+  me.name = "Mama";
+  me.simple = true;
+  entries.push({ key: `mama-${key}`, state, you: me.id });
+}
 ws.close();
 app.stop();
 

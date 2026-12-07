@@ -1,9 +1,7 @@
 // End to end over the real server: HTTP pages, WebSocket protocol, a scripted TV (acks speech,
-// "hears" answers, finishes songs), two human phones, two bots, and a phone that reconnects.
+// finishes songs), two human phones (one of them "Mama"), two bots, and a phone that reconnects.
 import { afterAll, describe, expect, test } from "bun:test";
 import { createApp } from "../../server/app.ts";
-import { MOODS } from "../../server/content/moods.ts";
-import { STATION_IDS } from "../../server/content/scripts.ts";
 import { toWav, Voice } from "../../server/voice.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,10 +47,16 @@ const until = async (cond: () => boolean, ms = 30000) => {
 function phoneBrain(c: Client, s: ClientState) {
   const me = s.players.find((p) => p.id === c.you);
   if (!me) return;
-  if (s.phase === "traits" && !me.trait) {
-    const taken = new Set(s.players.map((p) => p.trait?.id));
-    const free = me.hand.find((t) => t && !taken.has(t.id));
-    if (free) c.once(`trait-${free.id}`, () => c.send({ t: "trait", traitId: free.id }));
+  if (s.phase === "traits") {
+    if (!me.trait) {
+      const taken = new Set(s.players.map((p) => p.trait?.id));
+      const free = me.hand.find((t) => t && !taken.has(t.id));
+      if (free) c.once(`trait-${free.id}`, () => c.send({ t: "trait", traitId: free.id }));
+    } else if (me.packed.length < 2) {
+      const free = s.items.find((i) => !i.takenBy);
+      if (free) c.once(`item-${free.id}`, () => c.send({ t: "item", itemId: free.id }));
+    }
+    return;
   }
   const cur = s.current;
   if (cur.kind !== "task" || !cur.assignees.includes(me.id) || cur.result) return;
@@ -63,26 +67,33 @@ function phoneBrain(c: Client, s: ClientState) {
     if (next) c.once(`${cur.id}-${chain.length}`, () => c.send({ t: "answer", stepId: cur.id, value: next }));
     return;
   }
+  if (cur.control === "route") {
+    const entries = cur.entries ?? [];
+    const turns = cur.turns ?? cur.assignees;
+    if (turns[entries.length % turns.length] === me.id && cur.route && entries.length < cur.route.length) {
+      c.once(`${cur.id}-${entries.length}`, () => c.send({ t: "answer", stepId: cur.id, value: cur.route![entries.length] }));
+    }
+    return;
+  }
   if (cur.done.includes(me.id)) return;
   if (cur.control === "beat") {
     c.once(cur.id, () => { for (let i = 0; i < (cur.taps ?? 8); i++) c.send({ t: "answer", stepId: cur.id, value: 1 }); });
     return;
   }
-  const value = cur.control === "guess" ? 17 : cur.control === "tap" ? 1 : (cur.options?.length ?? 1) - 1;
+  const n = cur.control === "gift" ? cur.own?.[me.id]?.length ?? 1 : cur.options?.length ?? 1;
+  const value = cur.control === "guess" ? cur.answer ?? 17 : cur.control === "find" || cur.control === "secret" ? cur.answer ?? 0 : cur.control === "tap" || cur.control === "roll" || cur.control === "sync" ? 1 : n - 1;
   c.once(cur.id, () => c.send({ t: "answer", stepId: cur.id, value }));
 }
 
-/** What the TV page does: read aloud (instantly), listen, finish songs. */
+/** What the TV page does: read aloud (instantly, as if the voice played), finish songs. */
+const heard: { text: string; voice: string; who: string; mood?: string }[] = [];
 function tvBrain(c: Client, s: ClientState) {
   const cur = s.current;
   if (!("id" in cur)) return;
   c.once(cur.id, () => {
+    if (cur.kind === "say") heard.push({ text: cur.text, voice: cur.voice, who: cur.who, mood: cur.mood });
     if (cur.kind === "say" || cur.kind === "verse" || cur.kind === "blessing") setTimeout(() => c.send({ t: "spoken", stepId: cur.id }), 2);
-    if (cur.kind === "listen") {
-      c.send({ t: "partial", stepId: cur.id, text: "Wir suchen" });
-      setTimeout(() => c.send({ t: "heard", stepId: cur.id, text: "Wir suchen ein Zimmer für die Nacht, bitte." }), 5);
-    }
-    if (cur.kind === "song") setTimeout(() => c.send({ t: "continue", stepId: cur.id }), 5);
+    if (cur.kind === "song") setTimeout(() => c.send({ t: "song-end", stepId: cur.id }), 5);
   });
 }
 
@@ -97,8 +108,7 @@ const fakeGemini = (async () => {
 describe("server end to end", () => {
   const voice = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
   const app = createApp({
-    port: 0, narrator: "offline", scale: 0.002, bots: 2, seed: 42, saveStories: false, quiet: true, voice,
-    config: { players: [{ name: "Oma" }, { name: "Opa" }], memories: ["Der Baum fiel 1998 um."], notes: "" },
+    port: 0, scale: 0.002, bots: 2, seed: 42, saveStories: false, quiet: true, voice,
   });
   const base = `http://localhost:${app.server.port}`;
   const wsUrl = `ws://localhost:${app.server.port}/ws`;
@@ -121,7 +131,7 @@ describe("server end to end", () => {
     for (const x of voices.samples) expect(x.style).toContain("German");
     expect((await fetch(`${base}/voices`)).status).toBe(200);
     expect((await fetch(`${base}/story`)).status).toBe(404); // not written yet
-    expect((await fetch(`${base}/photos/../package.json`)).status).toBe(404);
+    expect((await fetch(`${base}/../package.json`)).status).toBe(404);
   });
 
   test("a whole evening over WebSockets", async () => {
@@ -130,11 +140,10 @@ describe("server end to end", () => {
     const opa = new Client(wsUrl, "phone", phoneBrain);
     await Promise.all([tv.open(), oma.open(), opa.open()]);
     await until(() => !!tv.state);
-    expect(tv.state!.familyNames).toEqual(["Oma", "Opa"]);
     expect(tv.state!.players.length).toBe(2); // the two bots
 
     oma.send({ t: "join", name: "Oma" });
-    opa.send({ t: "join", name: "Opa" });
+    opa.send({ t: "join", name: "Mama" });
     await until(() => !!oma.you && !!opa.you);
     oma.send({ t: "role", roleId: "mary" });
     opa.send({ t: "role", roleId: "mary" }); // taken: must be refused
@@ -142,18 +151,32 @@ describe("server end to end", () => {
     expect(opa.errors[0]).toContain("vergeben");
     opa.send({ t: "role", roleId: "joseph" });
     await until(() => tv.state!.players.filter((p) => p.roleId).length === 2);
-    expect(tv.state!.familyNames).toEqual([]);
+    expect(tv.state!.players.find((p) => p.id === opa.you)!.simple).toBe(true);
+    expect(tv.state!.players.find((p) => p.id === oma.you)!.simple).toBe(false);
 
     // Phones cannot start the game; the TV can. Bots take the remaining roles.
     oma.send({ t: "start" });
     await Bun.sleep(30);
     expect(tv.state!.phase).toBe("lobby");
     tv.send({ t: "start" });
-    await until(() => tv.state!.phase === "story");
+    // Cards and packing (two things each), then the story starts by itself.
+    await until(() => tv.state!.phase === "traits");
     expect(new Set(tv.state!.players.map((p) => p.roleId)).size).toBe(4);
+    await until(() => tv.state!.phase === "story");
+    for (const p of tv.state!.players) expect(p.packed, p.name).toHaveLength(2);
+    expect(new Set(tv.state!.players.flatMap((p) => p.packed)).size).toBe(8);
+
+    // Mama's phone has no operator buttons: the server ignores them too.
+    await until(() => tv.state!.current.kind === "say" || tv.state!.current.kind === "task");
+    const stepsBefore = app.game.steps;
+    opa.send({ t: "pause", on: true });
+    opa.send({ t: "undo" });
+    await Bun.sleep(30);
+    expect(app.game.paused).toBe(false);
+    expect(app.game.steps).toBeGreaterThanOrEqual(stepsBefore);
 
     // Oma's phone drops out and comes back with its token.
-    await until(() => (tv.state!.station?.index ?? 0) >= 1, 60000);
+    await until(() => (tv.state!.chapter?.index ?? 0) >= 2, 60000);
     const token = oma.token!;
     const omaId = oma.you!;
     oma.close();
@@ -165,7 +188,7 @@ describe("server end to end", () => {
     await until(() => tv.state!.phase === "end" && tv.state!.current.kind === "end", 60000);
     const g = app.game;
     expect(g.stats.errors).toEqual([]);
-    for (const id of STATION_IDS) for (const p of g.players) expect(g.stats.actsByStation[id].has(p.id), `${p.name} in ${id}`).toBe(true);
+    for (let ch = 1; ch <= 6; ch++) for (const p of g.players) expect(g.stats.actsByChapter[ch].has(p.id), `${p.name} in chapter ${ch}`).toBe(true);
     expect(tv.state!.keepsake?.title).toBeTruthy();
 
     const page = await fetch(`${base}/story`);
@@ -178,10 +201,10 @@ describe("server end to end", () => {
     await voice.idle();
     expect(voice.stats.ahead).toBeGreaterThan(30);
     expect(voice.stats.failed).toBe(0);
-    const say = g.stats.spoken.find((x) => x.who === "Gabriel")!;
+    const say = heard.find((x) => x.voice === "gabriel")!;
     const before = ttsCalls;
-    // The welcome line, asked for exactly as the TV does (with its mood).
-    const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: "gabriel", who: "Gabriel", text: say.text, mood: MOODS.welcome })}`);
+    // Gabriel's first line, asked for exactly as the TV does (with its mood).
+    const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: say.voice, who: say.who, text: say.text, mood: say.mood ?? "" })}`);
     expect(audio.status).toBe(200);
     expect(audio.headers.get("content-type")).toBe("audio/wav");
     expect(ttsCalls).toBe(before); // was rendered ahead: straight from the cache
@@ -197,13 +220,13 @@ describe("server end to end", () => {
 describe("saved game", () => {
   test("a restarted server continues where it stopped (paused), and undo goes back", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "state-"));
-    const opts = { port: 0, narrator: "offline" as const, scale: 0.002, bots: 3, fakeTv: true, seed: 5, saveStories: false, quiet: true, voice: new Voice({ engine: "off" }), stateDir, config: { players: [], memories: [], notes: "" } };
+    const opts = { port: 0, scale: 0.002, bots: 3, fakeTv: true, seed: 5, saveStories: false, quiet: true, voice: new Voice({ engine: "off" }), stateDir };
     const first = createApp(opts);
     const tv = new Client(`ws://localhost:${first.server.port}/ws`, "tv");
     await tv.open();
     await until(() => !!tv.state);
     tv.send({ t: "start" });
-    await until(() => (tv.state?.station?.index ?? -1) >= 2, 60000);
+    await until(() => (tv.state?.chapter?.index ?? -1) >= 2, 60000);
     const names = tv.state!.players.map((p) => p.name);
     const steps = first.game.steps;
     tv.close();

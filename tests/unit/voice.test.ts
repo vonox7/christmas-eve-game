@@ -99,15 +99,15 @@ describe("voice renderer", () => {
 
   test("retries on overload, gives up quietly after four attempts", async () => {
     const ok = fakeApi({ fail: 1 });
-    expect(await new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: ok.fetch }).get({ text: "Hallo", kind: "character", who: "Esel" })).toBeTruthy();
+    expect(await new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: ok.fetch, retryBaseMs: 10 }).get({ text: "Hallo", kind: "character", who: "Esel" })).toBeTruthy();
     expect(ok.calls).toHaveLength(2);
     const bad = fakeApi({ fail: 5 });
-    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: bad.fetch });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: bad.fetch, liveWaitMs: 100, retryBaseMs: 10 });
     expect(await v.get({ text: "Hallo", kind: "character" })).toBeNull();
-    await Bun.sleep(4000); // the background attempts finish
+    await Bun.sleep(200); // the background attempts finish
     expect(bad.calls).toHaveLength(4);
     expect(v.stats.failed).toBe(1);
-  }, 15000);
+  });
 });
 
 describe("Gemini's per-minute limit", () => {

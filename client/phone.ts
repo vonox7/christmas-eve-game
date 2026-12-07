@@ -1,19 +1,19 @@
-// The phone: join, pick a role and a personality, then answer with big single taps.
-// Everyone looks at the TV; the phone shows only what this person needs right now.
+// The phone: join, pick a role, a personality and two things to pack, then answer with big single
+// taps. Everyone looks at the TV; the phone shows only what this person needs right now.
+// Mama and Papa (by name) get a plain phone: only their own decisions, no menu, no Weiter.
 import "@fontsource-variable/fraunces";
 import "@fontsource-variable/literata";
 import "@fontsource-variable/literata/wght-italic.css";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import { DEMO, runDemo } from "./demo.ts";
-import { connect, esc, medallion, type Connection } from "./net.ts";
+import { connect, DIE, esc, medallion, type Connection } from "./net.ts";
 import type { ClientPlayer, ClientState, Current, TaskView } from "./types.ts";
 
 const app = document.getElementById("app")!;
 const header = document.getElementById("me")!;
 let S: ClientState | null = null;
 let me: string | null = null;
-let typingName = false;
 let choosingRole = false;
 let lastHtml = "";
 let menuOpen = false;
@@ -29,7 +29,8 @@ const net: Connection = DEMO ? { send() {} } : connect({
 if (DEMO) void runDemo((s, you) => { S = s; me = you; render(); });
 
 const self = (): ClientPlayer | undefined => S?.players.find((p) => p.id === me);
-const nameOf = (id: string) => S?.players.find((p) => p.id === id)?.name ?? "";
+const P = (id: string) => S?.players.find((p) => p.id === id);
+const nameOf = (id: string) => P(id)?.name ?? "";
 const LETTERS = "ABCDEF";
 
 // ------------------------------------------------------------------ rendering
@@ -37,9 +38,10 @@ function render() {
   if (!S) return;
   const p = self();
   header.innerHTML = p
-    ? `${medallion(p)}<div class="who"><b>${esc(p.name)}</b><small>${esc(p.roleName ?? "Noch ohne Rolle")}${p.trait ? ` · ${esc(p.trait.name)}` : ""}</small></div>`
+    ? `${medallion(p)}<div class="who"><b>${esc(p.name)}</b><small>${esc(p.roleName ?? "Noch ohne Rolle")}${p.trait ? ` · ${esc(p.trait.name)}` : ""}</small></div>${bag(p)}`
     : "";
-  const html = (menuOpen && p ? menuScreen(S) : S.paused && p && S.phase === "story" ? pausedScreen(S) : screen(S, p)) + (p && !menuOpen ? `<button class="menu-btn" data-act="menu" aria-label="Menü">⋯</button>` : "");
+  const helper = p && !p.simple;
+  const html = (menuOpen && helper ? menuScreen(S) : S.paused && p && S.phase === "story" ? pausedScreen(p) : screen(S, p)) + (helper && !menuOpen ? `<button class="menu-btn" data-act="menu" aria-label="Menü">⋯</button>` : "");
   if (html !== lastHtml) {
     const focused = document.activeElement as HTMLInputElement | null;
     const keep = focused?.classList.contains("name") ? focused.value : null;
@@ -49,26 +51,25 @@ function render() {
   }
 }
 
-function screen(s: ClientState, p: ClientPlayer | undefined): string {
-  if (!p) return s.phase === "lobby" ? joinScreen(s) : rejoinScreen(s);
-  if (s.phase === "lobby") return p.roleId && !choosingRole ? lobbyWait(s, p) : roleScreen(s, p);
-  if (s.phase === "traits") return p.trait ? traitChosen(s, p) : traitScreen(s, p);
-  if (s.phase === "end" || s.current.kind === "end") return endScreen(s, p);
-  return storyScreen(s, p) + bibleButton(s, p);
+/** What this person carries, as small icons in the header. */
+function bag(p: ClientPlayer) {
+  if (!p.items.length || S?.phase === "lobby") return "";
+  return `<div class="bag">${p.items.map((i) => `<span title="${esc(i.name)}">${i.icon}</span>`).join("")}</div>`;
 }
 
-function joinScreen(s: ClientState) {
-  if (typingName || !s.familyNames.length) {
-    return `<div class="kicker">Heiligabend</div><h1>Die Reise nach Bethlehem</h1>
-      <div class="card"><p class="prompt">Wie heißt du?</p>
-      <input class="name" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Dein Name"></div>
-      <button class="btn primary" data-act="join-typed">Mitspielen</button>
-      ${s.familyNames.length ? `<button class="btn ghost" data-act="names">Zurück zur Namensliste</button>` : ""}`;
-  }
+function screen(s: ClientState, p: ClientPlayer | undefined): string {
+  if (!p) return s.phase === "lobby" ? joinScreen() : rejoinScreen(s);
+  if (s.phase === "lobby") return p.roleId && !choosingRole ? lobbyWait(s, p) : roleScreen(s, p);
+  if (s.phase === "traits") return !p.trait ? traitScreen(s, p) : p.packed.length < 2 ? itemScreen(s, p) : packedScreen(s, p);
+  if (s.phase === "end" || s.current.kind === "end") return endScreen(s, p);
+  return storyScreen(s, p);
+}
+
+function joinScreen() {
   return `<div class="kicker">Heiligabend</div><h1>Die Reise nach Bethlehem</h1>
-    <p class="lead">Wer bist du?</p>
-    <div class="list">${s.familyNames.map((n) => `<button class="btn" data-act="join" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-    <button class="btn ghost" data-act="type">Mein Name fehlt</button>`;
+    <div class="card"><p class="prompt">Wie heißt du?</p>
+    <input class="name" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Dein Name"></div>
+    <button class="btn primary" data-act="join-typed">Mitspielen</button>`;
 }
 
 function rejoinScreen(s: ClientState) {
@@ -104,56 +105,79 @@ function traitCard(t: NonNullable<ClientPlayer["trait"]>, cls = "", act = "") {
 function traitScreen(s: ClientState, p: ClientPlayer) {
   const taken = new Set(s.players.filter((o) => o.id !== p.id && o.trait).map((o) => o.trait!.id));
   return `<div class="kicker">Deine Persönlichkeit</div><h1>Welche Karte behältst du?</h1>
-    <p class="lead">Jede hat eine gute und eine schwache Seite. Gabriel baut beides in die Geschichte ein.</p>
+    <p class="lead">Die gute Seite hilft dir beim Würfeln, die schwache Seite macht es schwerer.</p>
     <div class="traits">${p.hand.filter(Boolean).map((t) => traitCard(t!, taken.has(t!.id) ? "taken" : "", taken.has(t!.id) ? "" : "trait")).join("")}</div>`;
 }
 
-function traitChosen(s: ClientState, p: ClientPlayer) {
-  const left = s.players.filter((o) => !o.trait).map((o) => o.name);
-  return `<div class="kicker">Gewählt</div>${traitCard(p.trait!, "mine")}
-    <p class="lead">${left.length ? `Wir warten noch auf ${esc(left.join(", "))}.` : "Gleich geht es los!"}</p>`;
+function itemScreen(s: ClientState, p: ClientPlayer) {
+  return `<div class="kicker">Vor der Reise</div><h1>Was packst du ein?</h1>
+    <p class="lead">Such dir zwei Dinge aus. Jedes gibt es nur einmal. Unterwegs könnt ihr sie brauchen, verlieren oder verschenken.</p>
+    <div class="items">${s.items.map((i) => {
+      const mine = p.packed.includes(i.id);
+      const taken = !!i.takenBy && i.takenBy !== p.id;
+      return `<button class="item ${mine ? "mine" : ""} ${taken ? "taken" : ""}" ${taken ? "disabled" : ""} data-act="item" data-v="${i.id}">
+        <span class="icon">${i.icon}</span><b>${esc(i.name)}</b><small>${taken ? `hat ${esc(nameOf(i.takenBy!))}` : esc(i.info)}</small></button>`;
+    }).join("")}</div>`;
+}
+
+function packedScreen(s: ClientState, p: ClientPlayer) {
+  const left = s.players.filter((o) => !o.trait || o.packed.length < 2).map((o) => o.name);
+  const items = s.items.filter((i) => p.packed.includes(i.id));
+  return `<div class="kicker">Fertig gepackt</div>${traitCard(p.trait!, "mine")}
+    <div class="packed">${items.map((i) => `<div class="item mine"><span class="icon">${i.icon}</span><b>${esc(i.name)}</b></div>`).join("")}</div>
+    <p class="lead">${left.length ? `Wir warten noch auf ${esc(left.join(", "))}.` : "Gleich geht es los!"}</p>
+    <button class="btn ghost" data-act="unpack">Etwas anderes einpacken</button>`;
 }
 
 function storyScreen(s: ClientState, p: ClientPlayer): string {
   const c = s.current;
   switch (c.kind) {
     case "task": return taskScreen(c, p);
-    case "listen":
-      if (c.speaker === p.id) {
-        // The microphone only opens after this button: nobody gets recorded by surprise.
-        if (c.mic) {
-          return `<div class="card speak"><div class="kicker">Ich höre zu</div>
-            <div class="mic live">🎙</div><p class="prompt">Sprich jetzt laut zum Laptop.</p>
-            <div class="heard">${c.partial ? `„${esc(c.partial)}“` : "…"}</div></div>
-            <button class="btn ghost" data-act="mic-off" data-step="${c.id}">Abbrechen</button>`;
-        }
-        return `<div class="card speak"><div class="kicker">Du bist dran!</div><p class="prompt">${esc(c.prompt)}</p></div>
-          <div class="big-wrap"><button class="big mic-btn" data-act="mic-on" data-step="${c.id}">🎙<small>Jetzt sprechen</small></button></div>
-          <p class="lead">Oder eine Antwort antippen:</p>
-          <div class="list">${c.suggestions.map((t) => `<button class="btn" data-act="suggest" data-step="${c.id}" data-v="${esc(t)}">${esc(t)}</button>`).join("")}</div>`;
-      }
-      return watch(`${esc(nameOf(c.speaker))} ist dran.`, c.mic && c.partial ? `<div class="caption">„${esc(c.partial)}“</div>` : `<p class="lead">${esc(c.prompt)}</p>`);
-    case "song":
-      // Same verse as on the TV; anyone can turn the page.
-      return `<div class="card lyrics"><h2>${esc(c.title)}</h2><h3>Strophe ${c.verse + 1} von ${c.verses.length}</h3>${(c.verses[c.verse] ?? []).map(esc).join("<br>")}</div>
-        ${c.verse < c.verses.length - 1
-          ? `<button class="btn primary" data-act="song-next" data-step="${c.id}">Nächste Strophe</button>
-             <button class="btn ghost" data-act="song-done" data-step="${c.id}">Das Lied ist zu Ende</button>`
-          : `<button class="btn primary" data-act="song-done" data-step="${c.id}">Das Lied ist zu Ende</button>`}`;
+    case "song": {
+      // Same verse as on the TV; the helpers turn the page.
+      const lyrics = `<div class="card lyrics"><h2>${esc(c.title)}</h2><h3>Strophe ${c.verse + 1} von ${c.verses.length}</h3>${(c.verses[c.verse] ?? []).map(esc).join("<br>")}</div>`;
+      if (p.simple) return lyrics;
+      return `${lyrics}${c.verse < c.verses.length - 1
+        ? `<button class="btn primary" data-act="song-next" data-step="${c.id}">Nächste Strophe</button>
+           <button class="btn ghost" data-act="song-done" data-step="${c.id}">Das Lied ist zu Ende</button>`
+        : `<button class="btn primary" data-act="song-done" data-step="${c.id}">Das Lied ist zu Ende</button>`}`;
+    }
     case "blessing":
-      if (c.playerId === p.id) return `<div class="kicker">Dein Segen</div><div class="card blessing-text">${esc(c.text)}</div>`;
-      return watch(`Ein Segen für ${esc(nameOf(c.playerId))}`, esc(c.text));
-    case "say": return watch("", `${c.quote ? `<div class="caption quote"><b>${c.quote.misheard ? "Gabriel hat verstanden" : esc(nameOf(c.quote.speakerId))}</b>„${esc(c.quote.text)}“</div>` : ""}<div class="caption"><b>${esc(c.who)}</b>${esc(c.text)}</div>`);
+      if (c.playerId === p.id) return `<div class="kicker">Dein Segen</div><div class="card blessing-text">${esc(c.text)}</div>${readAloudFooter(c, p)}`;
+      return watch(`Ein Segen für ${esc(nameOf(c.playerId))}`, `<div class="caption">${esc(c.text)}</div>${readAloudFooter(c, p)}`);
+    case "say": {
+      // A player's own sentence: big on their phone, so they can read it out.
+      if (c.voice === "player" && c.speakerId === p.id) {
+        return `<div class="kicker">Lies laut vor</div><div class="card read-own"><p class="prompt">„${esc(c.text)}“</p></div>${readAloudFooter(c, p)}`;
+      }
+      return watch("", `<div class="caption"><b>${esc(c.who)}</b>${esc(c.text)}</div>${readAloudFooter(c, p)}`);
+    }
+    case "verse": return watch("", `<div class="caption"><b>${esc(c.ref)}</b>${esc(c.text)}</div>${readAloudFooter(c, p)}`);
+    case "turn": return c.actor === p.id ? `<div class="watch"><span class="tv">⭐</span><h2>Du bist dran!</h2><p class="lead">${esc(c.prompt)}</p></div>` : watch(`${esc(nameOf(c.actor))} ist dran`, `<p class="lead">${esc(c.prompt)}</p>`);
+    case "dice": return diceScreen(c, p);
     case "memo": return watch("Schau auf den Fernseher!", `<p class="lead">${esc(c.prompt)}</p>`);
-    case "verse": return watch("", `<div class="caption"><b>${esc(c.ref)}</b>${esc(c.text)}</div>`);
-    case "title": return watch(`Station ${c.chapter}: ${esc(c.title)}`, "");
-    case "mishear": return watch("Gabriel hat sich verhört!", `<div class="caption"><b>Gabriel versteht</b>„${esc(c.heard)}“</div>`);
-    case "thinking": return watch(esc(c.text), "");
+    case "title": return watch(`Kapitel ${c.chapter}: ${esc(c.title)}`, "");
     default: return watch("", "");
   }
 }
 
-/** Small menu for whoever runs the evening: pause and undo, reachable from every phone. */
+/** Under a line nobody's voice reads: helpers tap Weiter once it was read aloud. */
+function readAloudFooter(c: Extract<Current, { kind: "say" | "verse" | "blessing" }>, p: ClientPlayer) {
+  if (!c.readAloud) return "";
+  if (p.simple) return "";
+  return `<p class="lead small">${c.kind === "say" && c.voice === "player" && c.speakerId !== p.id ? `${esc(nameOf(c.speakerId ?? ""))} liest vor.` : "Bitte laut vorlesen."}</p>
+    <button class="btn primary weiter" data-act="spoken" data-step="${c.id}">Weiter ▶</button>`;
+}
+
+function diceScreen(c: Extract<Current, { kind: "dice" }>, p: ClientPlayer) {
+  const mine = c.actor === p.id;
+  const head = c.item ? `${c.item.icon} ${esc(c.item.name)} eingesetzt` : `${c.dice.map((d) => DIE[d]).join(" ")}`;
+  return `<div class="watch dice-res ${c.success ? "ok" : "no"}"><div class="faces">${head}</div>
+    <h2>${c.success ? (mine ? "Geschafft!" : `${esc(nameOf(c.actor))} schafft es!`) : mine ? "Leider nicht!" : "Leider nicht!"}</h2>
+    ${c.item ? "" : `<p class="lead">${c.value} ${c.value >= c.roll.need ? "≥" : "<"} ${c.roll.need}</p>`}</div>`;
+}
+
+/** Small menu for whoever runs the evening: pause and undo (not on Mama's and Papa's phones). */
 function menuScreen(s: ClientState) {
   return `<div class="kicker">Spielleitung</div><h1>Was möchtest du tun?</h1>
     <div class="list">
@@ -163,9 +187,9 @@ function menuScreen(s: ClientState) {
     </div>`;
 }
 
-function pausedScreen(_s: ClientState) {
+function pausedScreen(p: ClientPlayer) {
   return `<div class="watch"><span class="tv">⏸</span><h2>Pause</h2><p class="lead">Wir machen kurz Pause.</p></div>
-    <button class="btn primary" data-act="pause-toggle">▶ Weiterspielen</button>`;
+    ${p.simple ? "" : `<button class="btn primary" data-act="pause-toggle">▶ Weiterspielen</button>`}`;
 }
 
 const attemptNote = (c: TaskView) => c.attempt && c.attempt > 1 ? `<div class="kicker">Versuch ${c.attempt} von ${c.attempts ?? 3}</div>` : "";
@@ -180,6 +204,8 @@ function waitDone(c: TaskView, text = "Danke!") {
     <p class="hint">${missing.length ? `Wir warten noch auf ${esc(missing.join(", "))}.` : "Alle sind fertig."}</p></div>`;
 }
 
+const tagged = (o: string, tag?: string) => `${tag ? `<span class="tagx">${esc(tag)}</span>` : ""}${esc(o)}`;
+
 function taskScreen(c: TaskView, p: ClientPlayer): string {
   if (c.control === "secret" && c.secret?.holder === p.id && !c.result) {
     return `${attemptNote(c)}<div class="card secret"><div class="kicker">Nur du weißt es</div><p class="hint">Das Losungswort ist</p>
@@ -187,7 +213,10 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
       <p class="hint">Erklär es den anderen, ohne das Wort selbst zu sagen! Zum Beispiel: Wie sieht es aus? Wofür braucht man es?</p></div>`;
   }
   if (c.control === "route" && !c.result) return routeScreen(c, p);
-  if (!c.assignees.includes(p.id)) return watch(c.prompt, "");
+  if (!c.assignees.includes(p.id)) {
+    if (c.actor && (c.control === "roll" || c.control === "item" || c.control === "dialogue")) return watch(`${esc(nameOf(c.actor))} ist dran`, `<p class="lead">${esc(c.prompt)}</p>`);
+    return watch(c.prompt, "");
+  }
   if (c.result) return watch(c.result.success === false ? "Das war noch nichts." : "", "");
   const prompt = `${attemptNote(c)}<div class="card"><p class="prompt">${esc(c.prompt)}</p></div>`;
   switch (c.control) {
@@ -201,10 +230,30 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
     case "tap":
       if (c.done.includes(p.id)) return waitDone(c);
       return `${prompt}<div class="big-wrap"><button class="big" data-act="tap" data-step="${c.id}">${esc(c.label ?? "Los")}</button></div>`;
-    case "vote": case "pack":
-      if (c.done.includes(p.id)) return waitDone(c, c.control === "pack" ? "Eingepackt!" : "Deine Stimme zählt!");
-      return `${prompt}<div class="${c.control === "pack" ? "grid2" : "list"}">${(c.options ?? []).map((o, i) =>
-        `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${c.control === "vote" ? `<span class="letter">${LETTERS[i]}</span>` : ""}${esc(o)}</button>`).join("")}</div>`;
+    case "vote":
+      if (c.done.includes(p.id)) return waitDone(c, "Deine Stimme zählt!");
+      return `${prompt}<div class="list">${(c.options ?? []).map((o, i) =>
+        `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}"><span class="letter">${LETTERS[i]}</span><span>${tagged(o, c.tags?.[i])}</span></button>`).join("")}</div>`;
+    case "spotlight":
+      if (c.done.includes(p.id)) return waitDone(c, "Deine Stimme zählt!");
+      return `${prompt}<p class="lead small">▲ hilft · ▼ macht es schwerer</p><div class="list">${(c.people ?? []).map((id, i) => {
+        const o = P(id);
+        const mark = c.marks?.[i];
+        return `<button class="btn person" data-act="pick" data-step="${c.id}" data-v="${i}">${o ? medallion(o, "small") : ""}<span>${esc(o?.name ?? "")}<span class="info">${esc(o?.roleName ?? "")}${o?.trait ? ` · ${esc(o.trait.name)}` : ""}</span></span>${mark ? `<span class="mark ${mark}">${mark === "up" ? "▲" : "▼"}</span>` : ""}</button>`;
+      }).join("")}</div>`;
+    case "dialogue":
+      return `<div class="card"><div class="kicker">Du sprichst mit ${esc(c.character ?? "")}</div><p class="prompt">${esc(c.prompt)}</p></div>
+        <p class="lead small">Such dir aus, was du sagst. Dann liest du es laut vor.</p>
+        <div class="list">${(c.options ?? []).map((o, i) => `<button class="btn say-opt" data-act="pick" data-step="${c.id}" data-v="${i}"><span>${tagged(`„${o}“`, c.tags?.[i])}</span></button>`).join("")}</div>`;
+    case "item":
+      return `${prompt}${rollInfo(c)}<p class="lead small">Ein passendes Ding macht es sicher. Dafür ist es dann weg.</p>
+        <div class="list">${(c.options ?? []).map((o, i) => `<button class="btn ${i === 0 ? "" : "use"}" data-act="pick" data-step="${c.id}" data-v="${i}">${i === 0 ? "🎲 " : ""}${esc(o)}</button>`).join("")}</div>`;
+    case "roll":
+      if (c.done.includes(p.id)) return waitDone(c, "Die Würfel rollen …");
+      return `${prompt}${rollInfo(c)}<div class="big-wrap"><button class="big" data-act="tap" data-step="${c.id}">🎲<small>Würfeln</small></button></div>`;
+    case "gift":
+      if (c.done.includes(p.id)) return waitDone(c, "Wie schön!");
+      return `${prompt}<div class="list">${(c.own?.[p.id] ?? []).map((o, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${esc(o)}</button>`).join("")}</div>`;
     case "find": {
       const clues = c.clues?.[p.id] ?? [];
       const hints = clues.length ? `<div class="card clues"><div class="kicker">Dein Hinweis</div>${clues.map((h) => `<p class="prompt">${esc(h)}</p>`).join("")}<p class="hint">Lies ihn laut vor!</p></div>` : "";
@@ -235,7 +284,7 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
       }
       const open = c.assignees.filter((id) => !chain.includes(id));
       return `<div class="card"><div class="kicker">Du hast die Laterne!</div><p class="prompt">An wen gibst du sie weiter?</p></div>
-        <div class="list">${open.map((id) => { const o = S!.players.find((x) => x.id === id)!; return `<button class="btn" data-act="pass" data-step="${c.id}" data-v="${id}">${medallion(o, "small")}${esc(o.name)}</button>`; }).join("")}</div>`;
+        <div class="list">${open.map((id) => { const o = P(id)!; return `<button class="btn" data-act="pass" data-step="${c.id}" data-v="${id}">${medallion(o, "small")}${esc(o.name)}</button>`; }).join("")}</div>`;
     }
     case "guess": {
       if (c.done.includes(p.id)) return waitDone(c, `Du sagst ${guesses[c.id] ?? ""}`);
@@ -250,6 +299,12 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
   }
 }
 
+/** What is needed, and what helps or hinders, in plain words. */
+function rollInfo(c: TaskView) {
+  if (!c.roll) return "";
+  return `<div class="card rollinfo"><b>Gebraucht: ${c.roll.need} oder mehr</b>${c.roll.reasons.map((r) => `<div>${esc(r)}</div>`).join("")}</div>`;
+}
+
 function routeScreen(c: TaskView, p: ClientPlayer) {
   const entries = c.entries ?? [];
   const turns = c.turns ?? c.assignees;
@@ -258,11 +313,6 @@ function routeScreen(c: TaskView, p: ClientPlayer) {
   if (who !== p.id) return `${attemptNote(c)}${watch(`${esc(nameOf(who))} ist dran`, `${path}<p class="lead">Helft mit: Wohin geht es als Nächstes?</p>`)}`;
   return `${attemptNote(c)}<div class="card"><div class="kicker">Du bist dran!</div><p class="prompt">Schritt ${entries.length + 1}: Wohin zeigt der Stern?</p></div>${path}
     <div class="arrows">${(c.options ?? []).map((o, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${esc(o)}</button>`).join("")}</div>`;
-}
-
-function bibleButton(s: ClientState, p: ClientPlayer) {
-  if (p.trait?.id !== "bible" || s.bibleLeft <= 0 || s.phase !== "story") return "";
-  return `<button class="bible" data-act="bible">„So steht's aber nicht geschrieben!“<small>noch ${s.bibleLeft}× möglich</small></button>`;
 }
 
 function endScreen(s: ClientState, p: ClientPlayer) {
@@ -274,25 +324,25 @@ function endScreen(s: ClientState, p: ClientPlayer) {
 // ------------------------------------------------------------------ input
 function current(): Current | undefined { return S?.current; }
 
+function join() {
+  const name = app.querySelector<HTMLInputElement>("input.name")?.value.trim();
+  if (name) net.send({ t: "join", name });
+}
+
 app.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
   if (!b || !S) return;
   const v = b.dataset.v ?? "";
   const step = b.dataset.step ?? "";
   switch (b.dataset.act) {
-    case "join": net.send({ t: "join", name: v }); break;
-    case "type": typingName = true; lastHtml = ""; render(); app.querySelector<HTMLInputElement>("input.name")?.focus(); break;
-    case "names": typingName = false; lastHtml = ""; render(); break;
-    case "join-typed": {
-      const name = app.querySelector<HTMLInputElement>("input.name")?.value.trim();
-      if (name) net.send({ t: "join", name });
-      break;
-    }
+    case "join-typed": join(); break;
     case "rejoin": net.send({ t: "rejoin", playerId: v }); break;
     case "leave": net.send({ t: "leave" }); break;
     case "role": choosingRole = false; net.send({ t: "role", roleId: v }); break;
     case "role-again": choosingRole = true; render(); break;
     case "trait": net.send({ t: "trait", traitId: v }); break;
+    case "item": net.send({ t: "item", itemId: v }); buzz(); break;
+    case "unpack": for (const id of self()?.packed ?? []) net.send({ t: "item", itemId: id }); break;
     case "tap": net.send({ t: "answer", stepId: step, value: 1 }); buzz(); break;
     case "pick": net.send({ t: "answer", stepId: step, value: Number(v) }); buzz(); break;
     case "pass": net.send({ t: "answer", stepId: step, value: v }); buzz(); break;
@@ -304,12 +354,9 @@ app.addEventListener("click", (e) => {
       break;
     }
     case "guess": net.send({ t: "answer", stepId: step, value: guesses[step] }); buzz(); break;
-    case "suggest": net.send({ t: "suggest", stepId: step, text: v }); buzz(); break;
+    case "spoken": net.send({ t: "spoken", stepId: step }); buzz(); break;
     case "song-next": net.send({ t: "continue", stepId: step }); break;
     case "song-done": net.send({ t: "song-end", stepId: step }); break;
-    case "bible": net.send({ t: "bible" }); buzz(); break;
-    case "mic-on": net.send({ t: "mic", stepId: step, on: true }); buzz(); break;
-    case "mic-off": net.send({ t: "mic", stepId: step, on: false }); break;
     case "menu": menuOpen = true; render(); break;
     case "menu-close": menuOpen = false; render(); break;
     case "pause-toggle": net.send({ t: "pause", on: !S.paused }); menuOpen = false; render(); break;
@@ -332,10 +379,7 @@ app.addEventListener("pointerdown", (e) => {
 });
 
 app.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.target as HTMLElement).classList.contains("name")) {
-    const name = (e.target as HTMLInputElement).value.trim();
-    if (name) net.send({ t: "join", name });
-  }
+  if (e.key === "Enter" && (e.target as HTMLElement).classList.contains("name")) join();
 });
 
 function buzz(ms = 25) { navigator.vibrate?.(ms); }

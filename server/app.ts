@@ -4,16 +4,19 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { roleById, traitById } from "./content/cast.ts";
-import { STATION_IDS, STATION_TITLES } from "./content/scripts.ts";
+import { ROLES, roleById, traitById, traitName } from "./content/cast.ts";
+import { VERSES } from "./content/bible.ts";
+import { CHALLENGES } from "./content/challenges.ts";
+import { MOODS } from "./content/moods.ts";
 import { Bots } from "./engine/bots.ts";
-import { fixedLines, Game, scriptLines, type FamilyConfig, type Snapshot } from "./engine/game.ts";
-import { hasPlaceholder, render } from "./engine/template.ts";
-import type { Narrator, SpokenLine } from "./engine/types.ts";
-import { History, textKey } from "./history.ts";
+import { Game, type Snapshot } from "./engine/game.ts";
+import { isSimple, type SpokenLine } from "./engine/types.ts";
+import { History } from "./history.ts";
 import { makeClock, seededRng } from "./engine/util.ts";
-import { ClaudeNarrator } from "./narrator/claude.ts";
-import { OfflineNarrator, preparedScripts } from "./narrator/offline.ts";
+import { BLESSINGS, giftLine, NODES, revealLine } from "./story/index.ts";
+import { ITEMS, itemById, SONG_GIFT } from "./story/items.ts";
+import { nodeLines, resolve, startState } from "./story/rules.ts";
+import type { Gendered, TraitId } from "./story/types.ts";
 import { storyPage, type StoryData } from "./story-page.ts";
 import { castFor, SAMPLES, Voice } from "./voice.ts";
 import type { Voice as VoiceKind } from "./engine/types.ts";
@@ -26,14 +29,12 @@ const PUBLIC = join(ROOT, "public");
 
 export interface AppOptions {
   port?: number;
-  narrator?: "claude" | "offline";
   /** Game time scale: 1 = real time. */
   scale?: number;
   bots?: number;
-  /** Bots also "speak" for humans and finish songs (no TV microphone needed). */
+  /** Bots also finish songs and tap Weiter (no TV needed). */
   fakeTv?: boolean;
   seed?: number;
-  config?: FamilyConfig;
   saveStories?: boolean;
   quiet?: boolean;
   /** Bun dev mode for the pages (hot reload). */
@@ -41,48 +42,63 @@ export interface AppOptions {
   /** Text-to-speech renderer (tests inject one with a fake API). */
   voice?: Voice;
   /**
-   * Folder for the saved game and the joke history (state/). Without it nothing is saved
+   * Folder for the saved game and the history (state/). Without it nothing is saved
    * (tests, demo). With it, a restarted server continues where the game stopped, paused.
    */
   stateDir?: string;
-  /** Render the voices of all prepared lines in the background at start (default: with stateDir). */
+  /** Render the voices of all story lines in the background at start (default: with stateDir). */
   warmVoices?: boolean;
 }
 
 /** What is saved to state/game.json after every step. */
-interface SaveFile { v: 1; seed: number; tokens: [string, string][]; game: Snapshot; savedAt: string }
+interface SaveFile { v: 2; seed: number; tokens: [string, string][]; game: Snapshot; savedAt: string }
 
 const KINDS: VoiceKind[] = ["narrator", "gabriel", "character", "player"];
 
 type Client = { kind: "tv" | "phone"; token?: string; playerId?: string };
 
-export function loadConfig(): FamilyConfig {
-  const file = join(ROOT, "family.json");
-  if (!existsSync(file)) return { players: [], memories: [], notes: "" };
-  const raw = JSON.parse(readFileSync(file, "utf8"));
-  return {
-    players: (raw.players ?? []).filter((s: { name?: string }) => s.name?.trim()).map((s: { name: string; photo?: string }) => ({ name: s.name.trim(), photo: s.photo || undefined })),
-    memories: raw.memories ?? [],
-    notes: raw.notes ?? "",
-  };
+/** Every form of a text: both genders, and {actor} filled in for each role that fits. */
+function forms(t: Gendered): string[] {
+  const out = new Set<string>();
+  for (const role of ROLES) {
+    const s = startState([{ id: "x", roleId: role.id, traitId: "joker", items: [] }]);
+    s.actor = "x";
+    out.add(resolve(t, s));
+  }
+  return [...out];
 }
 
 /**
- * Lines likely in any evening: the fixed texts and every prepared station, the variant the next
- * evening will most likely get first. Rendered in the background once; they stay in cache/voices/.
+ * Every line the TV can speak, in story order: the beginning first, so with Gemini's daily
+ * limit the first days cover the start of the evening. Introductions (13 cards × 7 roles) come
+ * last; the ones of the evening's party are made as soon as the cards are picked.
  */
-export function likelyLines(history: History): SpokenLine[] {
-  // Gemini makes only so many lines a day: first the fixed texts, then the version of every
-  // station the next evening will use (the least used one), then the others.
-  const lines: SpokenLine[] = [...fixedLines()];
-  const later: SpokenLine[] = [];
-  for (const id of STATION_IDS) {
-    const used = history.list(`station:${id}`);
-    const scripts = preparedScripts(id).sort((a, b) => used.indexOf(textKey(a.intro)) - used.indexOf(textKey(b.intro)));
-    scripts.forEach((sc, i) => (i === 0 ? lines : later).push(...scriptLines(sc as Record<string, unknown>)));
+export function likelyLines(): SpokenLine[] {
+  const out: SpokenLine[] = [];
+  const add = (text: string, kind: SpokenLine["kind"], who: string, mood?: string) => out.push({ text, kind, who, mood });
+  for (const n of NODES) {
+    if (n.kind === "title") add(`${n.title}.`, "narrator", "Erzähler", MOODS.title);
+    if (n.kind === "verse") add(VERSES[n.verse].text, "narrator", "Erzähler", MOODS.verse);
+    for (const l of nodeLines(n)) if (l.voice !== "player") for (const t of forms(l.text)) add(t, l.voice, l.who, l.mood);
+    if (n.kind === "challenge") {
+      const c = CHALLENGES[n.challenge] as { intro?: string; fail: string[]; rescue: string; success: string[] };
+      if (c.intro) add(c.intro, "gabriel", "Gabriel");
+      for (const t of [...c.success, ...c.fail, c.rescue]) if (t) add(t, "gabriel", "Gabriel", MOODS.result);
+    }
+    if (n.kind === "gifts") {
+      for (const i of ITEMS) add(giftLine(i.id), "narrator", "Erzähler", MOODS.gift);
+      add(SONG_GIFT, "narrator", "Erzähler", MOODS.gift);
+    }
+    if (n.kind === "blessings") for (const b of Object.values(BLESSINGS)) add(b, "gabriel", "Gabriel", MOODS.blessing);
   }
-  lines.push(...later);
-  return lines.map((l) => ({ ...l, text: render(l.text, []) })).filter((l) => !hasPlaceholder(l.text));
+  for (const r of ROLES) for (const t of Object.keys(BLESSINGS)) add(revealLine(r.id, t), "gabriel", "Gabriel", MOODS.introduction);
+  const seen = new Set<string>();
+  return out.filter((l) => {
+    const k = `${l.kind}|${l.who}|${l.mood ?? ""}|${l.text}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 export function lanAddress(): string {
@@ -93,7 +109,6 @@ export function lanAddress(): string {
 }
 
 export function createApp(o: AppOptions = {}) {
-  const config = o.config ?? loadConfig();
   const voice = o.voice ?? new Voice();
   const history = new History(o.stateDir && join(o.stateDir, "history.json"));
   const saveFile = o.stateDir && join(o.stateDir, "game.json");
@@ -103,7 +118,6 @@ export function createApp(o: AppOptions = {}) {
   let seed = o.seed ?? Date.now() % 100000;
   let game = undefined as unknown as Game;
   let bots: Bots | undefined;
-  let narrator = undefined as unknown as Narrator;
   let running: Promise<void> | undefined;
   let lastError = "";
   /** The task that just ended stays visible while Gabriel comments on its result. */
@@ -114,35 +128,29 @@ export function createApp(o: AppOptions = {}) {
   /** A fresh game, or (with a snapshot) a saved one rebuilt: after a restart or an undo. */
   function newGame(snapshot?: Snapshot) {
     game?.dispose();
-    if (!snapshot) {
-      seed++;
-      narrator = o.narrator === "offline" ? new OfflineNarrator(seededRng(seed * 7), history) : new ClaudeNarrator({ rng: seededRng(seed * 7), history });
-    }
-    narrator ??= o.narrator === "offline" ? new OfflineNarrator(seededRng(seed * 7), history) : new ClaudeNarrator({ rng: seededRng(seed * 7), history });
+    if (!snapshot) seed++;
     game = new Game({
-      narrator,
       clock: makeClock(o.scale ?? 1),
       rng: seededRng(seed),
-      config,
       history,
       snapshot,
       tvConnected: () => !o.fakeTv && tvCount() > 0,
       onChange: (g) => {
         const c = g.current;
         if (c.kind === "task") lastTask = c;
-        else if (c.kind !== "say" && c.kind !== "thinking") lastTask = undefined;
+        else if (c.kind !== "say" && c.kind !== "dice" && c.kind !== "turn") lastTask = undefined;
         bots?.react();
         schedule();
-        // Lobby and card choices are saved as they happen; the story after every step.
+        // Lobby, cards and packing are saved as they happen; the story after every step.
         if (g.phase === "lobby" || g.phase === "traits") saveSoon();
-        // The last card may be picked by a bot, so check for the start on every change.
+        // The last thing may be packed by a bot, so check for the start on every change.
         if (g.phase === "traits") queueMicrotask(maybeRun);
       },
       onStep: () => save(),
       onLog: (l) => !o.quiet && console.log(`  · ${l}`),
       onUpcoming: (lines) => voice.ahead(lines),
     });
-    bots = new Bots(game, { rng: seededRng(seed * 3), speakForEveryone: o.fakeTv, autoSong: o.fakeTv, bibleRate: 0.05 });
+    bots = new Bots(game, { rng: seededRng(seed * 3), autoSong: o.fakeTv });
     running = undefined;
     lastError = "";
     lastTask = undefined;
@@ -158,7 +166,7 @@ export function createApp(o: AppOptions = {}) {
 
   function save() {
     if (!saveFile) return;
-    const data: SaveFile = { v: 1, seed, tokens: [...tokens], game: game.snapshot(), savedAt: new Date().toISOString() };
+    const data: SaveFile = { v: 2, seed, tokens: [...tokens], game: game.snapshot(), savedAt: new Date().toISOString() };
     mkdirSync(o.stateDir!, { recursive: true });
     writeFileSync(`${saveFile}.tmp`, JSON.stringify(data));
     renameSync(`${saveFile}.tmp`, saveFile);
@@ -176,7 +184,7 @@ export function createApp(o: AppOptions = {}) {
     if (!saveFile || !existsSync(saveFile)) return false;
     try {
       const data = JSON.parse(readFileSync(saveFile, "utf8")) as SaveFile;
-      if (data.v !== 1 || !data.game?.players?.length) return false;
+      if (data.v !== 2 || !data.game?.players?.length) return false;
       seed = data.seed;
       for (const [t, id] of data.tokens) tokens.set(t, id);
       newGame(data.game);
@@ -219,34 +227,38 @@ export function createApp(o: AppOptions = {}) {
   }
 
   function view() {
-    const st = STATION_IDS[game.stationIndex];
-    const taken = new Set(game.players.map((p) => p.name));
+    const holders = new Map(game.players.flatMap((p) => p.packed.map((i) => [i, p.id] as const)));
     return {
       t: "state",
       phase: game.phase,
       paused: game.paused,
       current: game.current,
       lastTask: game.current.kind !== "task" ? lastTask ?? null : null,
-      station: st ? { id: st, index: game.stationIndex, ...STATION_TITLES[st] } : null,
-      players: game.players.map((p) => ({
-        id: p.id, name: p.name, photo: p.photo, bot: !!p.bot, connected: p.connected || !!p.bot, item: p.item,
-        roleId: p.roleId, roleName: roleById(p.roleId)?.name,
-        trait: traitById(p.traitId) ?? null,
-        hand: (p.hand ?? []).map((id) => traitById(id)),
-      })),
+      chapter: game.phase === "story" || game.phase === "end" ? game.chapter ?? null : null,
+      actor: game.phase === "story" ? game.story.actor ?? null : null,
+      marks: game.story.marks,
+      players: game.orderedPlayers().map((p) => {
+        const t = traitById(p.traitId);
+        return {
+          id: p.id, name: p.name, bot: !!p.bot, connected: p.connected || !!p.bot, simple: isSimple(p.name),
+          roleId: p.roleId, roleName: roleById(p.roleId)?.name,
+          trait: t ? { ...t, name: traitName(t.id, p.roleId) } : null,
+          hand: (p.hand ?? []).map((id) => { const h = traitById(id); return h && { ...h, name: traitName(h.id, p.roleId) }; }),
+          packed: p.packed,
+          items: p.items.map((id) => { const i = itemById(id)!; return { id, name: i.name, icon: i.icon }; }),
+        };
+      }),
       roles: game.rolesOnOffer().map((r) => ({ ...r, takenBy: game.players.find((p) => p.roleId === r.id)?.id ?? null })),
-      familyNames: config.players.filter((p) => !taken.has(p.name)).map((p) => p.name),
+      items: game.phase === "traits" ? ITEMS.map((i) => ({ id: i.id, name: i.name, icon: i.icon, info: i.info, takenBy: holders.get(i.id) ?? null })) : [],
       canStart: startProblem(),
-      bibleLeft: game.bibleAvailable,
       canUndo: game.canUndo,
       keepsake: game.keepsake ?? null,
-      narrator: narrator.name,
       voice: voice.enabled,
       address: `http://${lanAddress()}:${server.port}`,
       error: lastError,
       status: {
         step: game.steps, phase: game.phase, current: game.current.kind, saved: savedAt ? savedAt.slice(11, 19) : "",
-        narrator: narrator.name, voice: voice.status(),
+        node: game.stats.path.at(-1) ?? "", voice: voice.status(),
       },
     };
   }
@@ -270,7 +282,7 @@ export function createApp(o: AppOptions = {}) {
   }
 
   function maybeRun() {
-    if (game.phase === "traits" && game.allTraitsPicked() && !running) {
+    if (game.phase === "traits" && game.allReady() && !running) {
       const g = game;
       running = g.run().then(() => {
         if (g === game && o.saveStories !== false && g.keepsake) saveStory(g);
@@ -296,9 +308,8 @@ export function createApp(o: AppOptions = {}) {
     return {
       title: g.keepsake!.title,
       story: g.keepsake!.story,
-      players: g.orderedPlayers().map((p) => ({ name: p.name, role: roleById(p.roleId)?.name, trait: traitById(p.traitId)?.name })),
+      players: g.orderedPlayers().map((p) => ({ name: p.name, role: roleById(p.roleId)?.name, trait: traitName(p.traitId, p.roleId) })),
       blessings: Object.fromEntries(g.orderedPlayers().filter((p) => g.blessings[p.id]).map((p) => [p.name, g.blessings[p.id]])),
-      mishears: g.keptMishears,
     };
   }
 
@@ -307,6 +318,8 @@ export function createApp(o: AppOptions = {}) {
     try { m = JSON.parse(raw); } catch { return; }
     const me = ws.data;
     const reply = (error: string) => ws.send(JSON.stringify({ t: "error", error }));
+    /** The TV, or a phone of a player who is not on the simple screen. */
+    const helper = () => me.kind === "tv" || (!!me.playerId && !game.simple(me.playerId));
     try {
       switch (m.t) {
         case "hello": {
@@ -321,8 +334,7 @@ export function createApp(o: AppOptions = {}) {
           break;
         }
         case "join": {
-          const fam = config.players.find((p) => p.name === m.name);
-          const p = game.addPlayer(String(m.name ?? ""), { photo: fam?.photo });
+          const p = game.addPlayer(String(m.name ?? ""));
           me.token = crypto.randomUUID();
           me.playerId = p.id;
           tokens.set(me.token, p.id);
@@ -346,22 +358,19 @@ export function createApp(o: AppOptions = {}) {
           ws.send(JSON.stringify({ t: "you", playerId: null }));
           break;
         case "role": if (me.playerId) game.setRole(me.playerId, String(m.roleId)); break;
-        case "trait": if (me.playerId) { game.pickTrait(me.playerId, String(m.traitId)); maybeRun(); } break;
+        case "trait": if (me.playerId) game.pickTrait(me.playerId, String(m.traitId)); break;
+        case "item": if (me.playerId) { game.pickItem(me.playerId, String(m.itemId)); maybeRun(); } break;
         case "answer": if (me.playerId) game.answer(me.playerId, String(m.stepId), m.value); break;
-        case "suggest": if (me.playerId) game.suggest(me.playerId, String(m.stepId), String(m.text)); break;
-        case "bible": if (me.playerId) game.bible(me.playerId); break;
-        case "mic": game.mic(String(m.stepId), !!m.on, me.kind === "tv" ? undefined : me.playerId ?? "-"); break;
-        case "continue": game.continueSong(String(m.stepId)); break;
-        case "verse-back": game.previousVerse(String(m.stepId)); break;
-        case "song-end": game.endSong(String(m.stepId)); break;
-        // TV and game master
-        case "spoken": game.spoken(String(m.stepId)); break;
-        case "partial": game.partial(String(m.stepId), String(m.text ?? "")); break;
-        case "heard": game.heard(String(m.stepId), String(m.text ?? "")); break;
+        case "continue": if (helper()) game.continueSong(String(m.stepId)); break;
+        case "verse-back": if (helper()) game.previousVerse(String(m.stepId)); break;
+        case "song-end": if (helper()) game.endSong(String(m.stepId)); break;
+        // The TV finished a line, or a helper tapped Weiter after someone read it aloud.
+        case "spoken": if (helper()) game.spoken(String(m.stepId)); break;
+        case "readaloud": if (me.kind === "tv") game.readAloud(String(m.stepId)); break;
         case "start": if (me.kind === "tv") start(); break;
-        // Pause and undo also work from any phone that is part of the game (small menu).
-        case "pause": if (me.kind === "tv" || me.playerId) game.setPaused(typeof m.on === "boolean" ? m.on : !game.paused); break;
-        case "undo": if (me.kind === "tv" || me.playerId) undo(); break;
+        // Pause and undo also work from the helpers' phones (small menu); not from Mama's and Papa's.
+        case "pause": if (helper()) game.setPaused(typeof m.on === "boolean" ? m.on : !game.paused); break;
+        case "undo": if (helper()) undo(); break;
         case "skip": if (me.kind === "tv") game.skip(); break;
         case "reset": if (me.kind === "tv") newGame(); break;
       }
@@ -405,13 +414,13 @@ export function createApp(o: AppOptions = {}) {
         return new Response(storyPage(storyData(game)), { headers: { "content-type": "text/html; charset=utf-8" } });
       },
     },
-    // WebSocket, family photos (photos/) and optional music (public/music/).
+    // WebSocket and optional music (public/music/).
     async fetch(req, srv) {
       if (new URL(req.url).pathname === "/ws") {
         return srv.upgrade(req, { data: { kind: "phone" } }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       const path = decodeURIComponent(new URL(req.url).pathname).replace(/\.\.+/g, "");
-      const file = path.startsWith("/photos/") ? Bun.file(join(ROOT, path)) : path.startsWith("/music/") || path === "/demo.json" ? Bun.file(join(PUBLIC, path)) : null;
+      const file = path.startsWith("/music/") || path === "/demo.json" ? Bun.file(join(PUBLIC, path)) : null;
       return file && (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
     },
     websocket: {
@@ -429,7 +438,7 @@ export function createApp(o: AppOptions = {}) {
   });
 
   if (!resume()) newGame();
-  if (o.warmVoices ?? !!o.stateDir) voice.warm(likelyLines(history));
+  if (o.warmVoices ?? !!o.stateDir) voice.warm(likelyLines());
   // The status line shows the voice renderer's progress, which changes without game changes.
   let lastStatus = "";
   const statusTimer = setInterval(() => {
@@ -439,7 +448,6 @@ export function createApp(o: AppOptions = {}) {
   return {
     server,
     get game() { return game; },
-    get narrator() { return narrator; },
     get running() { return running; },
     voice,
     undo,
