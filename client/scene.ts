@@ -170,7 +170,8 @@ export function sceneLayers(id: string): Layers {
 }
 
 /** Sheep to count, scattered over the field (deterministic per count). */
-export function sheepFlock(n: number): string {
+/** The flock for the counting game. While counting, the sheep wander about (harder to count). */
+export function sheepFlock(n: number, moving = false): string {
   const r = rng(n * 131 + 7);
   const placed: [number, number][] = [];
   let out = "";
@@ -183,7 +184,10 @@ export function sheepFlock(n: number): string {
     } while (tries < 60 && placed.some(([a, b]) => Math.abs(a - x) < 110 && Math.abs(b - y) < 70));
     placed.push([x, y]);
     const s = 0.75 + (y - 560) / 420 * 0.6;
-    out += `<g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s">${sheep(x, y, s, r() > 0.5 ? 1 : -1)}</g>`;
+    const flip = r() > 0.5 ? 1 : -1;
+    // Each sheep strolls a bit in the direction it faces, then back, at its own pace.
+    const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (90 + r() * 240))}px;--dy:${Math.round((r() - 0.5) * 60)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
+    out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s">${sheep(x, y, s, flip)}</g></g>`;
   }
   return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice"><g fill="#f4efe2" stroke="#2a2a2a" stroke-width="2.5">${out}</g></svg>`;
 }

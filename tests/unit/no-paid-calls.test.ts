@@ -14,6 +14,6 @@ test("requests to Gemini and Claude fail before leaving the laptop", async () =>
   const claude = new Anthropic({ apiKey: "not-a-real-key", maxRetries: 0 });
   const sent = Promise.resolve().then(() => claude.messages.create({ model: "claude-opus-5-5", max_tokens: 5, messages: [{ role: "user", content: "hi" }] }));
   await expect(sent).rejects.toThrow("Connection to api.anthropic.com failed");
-  const gemini = new Voice({ engine: "gemini", apiKey: "not-a-real-key" });
+  const gemini = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "not-a-real-key" });
   expect(await gemini.get({ text: "Hallo", kind: "narrator" })).toBeNull();
 });

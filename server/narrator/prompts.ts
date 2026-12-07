@@ -32,7 +32,8 @@ Form, weil der Fernseher alles laut vorliest:
 Der Verhörer (Running Gag):
 - Gabriel versteht wegen schlechten Empfangs manchmal etwas falsch. Ein Verhörer ersetzt ein oder zwei Wörter durch ähnlich klingende, harmlose, möglichst bildhafte Wörter, zum Beispiel Zimmer zu Zimmermann, Myrrhe zu Möhre, Herberge zu Herr Berger.
 - Der Verhörer muss erkennbar ähnlich klingen, darf niemanden bloßstellen und soll zur Situation passen.
-- Gelassene Verhörer dürfen später wieder auftauchen und die Geschichte ein wenig verbiegen.
+- Verhörer werden nie korrigiert: Was Gabriel verstanden hat, gilt. Gelassene Verhörer dürfen später wieder auftauchen und die Geschichte ein wenig verbiegen.
+- Wiederhole keinen Witz und keinen Verhörer, weder innerhalb des Abends noch aus früheren Runden.
 
 Felder je Station (die Feldnamen sind englisch, die Inhalte immer deutsch):
 - annunciation: intro (Erzähler), gabriel_entrance (Gabriel verkündet Maria die Geburt, mit Bibelkern Lukas 1,30-31 und einem Hauch Empfangsproblem), mary_question (Gabriels Frage an Maria, die die Maria-Person laut beantwortet), suggestions (3 mögliche Antworten für Maria), ways_to_say (3 Optionen, wie Josef davon erfährt, je label und outcome), closing.
@@ -53,6 +54,7 @@ export function contextBlock(ctx: StoryContext): string {
   if (ctx.notes.trim()) parts.push(`Hinweise der Familie: ${ctx.notes.trim()}`);
   if (ctx.log.length) parts.push(`Bisher geschah:\n${ctx.log.slice(-24).map((l) => `- ${l}`).join("\n")}`);
   if (ctx.keptMishears.length) parts.push(`Gelassene Verhörer (dürfen wieder auftauchen): ${ctx.keptMishears.map((m) => `„${m}“`).join(", ")}`);
+  if (ctx.avoid?.length) parts.push(`Diese Verhörer gab es in früheren Runden schon, bitte nicht wiederholen: ${ctx.avoid.map((m) => `„${m}“`).join(", ")}`);
   if (ctx.steerBack) parts.push(`Wichtig: Eine bibelfeste Person hat gerufen „So steht's aber nicht geschrieben!“. Halte dich jetzt besonders eng an den Bibeltext.`);
   return parts.join("\n\n");
 }
@@ -77,11 +79,10 @@ ${args.speaker} hat gerade laut zu ${args.character} gesagt: „${args.said || "
 
 ${args.mishear
     ? `Gabriel verhört sich diesmal absichtlich. Gib in "misheard" den Satz mit einem lustigen Verhörer zurück (ein oder zwei Wörter ähnlich klingend ersetzt).
-In "reply_kept" antwortet ${args.character} auf den VERHÖRTEN Satz, als wäre er so gemeint.
-In "reply_repaired" antwortet ${args.character} auf das, was wirklich gesagt wurde.`
-    : `Kein Verhörer diesmal: "misheard" ist genau der gesagte Satz. "reply_repaired" ist die Antwort von ${args.character}; "reply_kept" gleich lautend.`}
-Die Antworten sind wörtliche Rede von ${args.character}, 1 bis 3 Sätze, ohne Anführungszeichen außen herum. Sprich ${args.speaker} gern mit Namen an.
-"mood_kept" und "mood_repaired": die Stimmung der jeweiligen Antwort.`;
+In "reply" antwortet ${args.character} auf den VERHÖRTEN Satz, als wäre er genau so gemeint. Der Verhörer bleibt, niemand korrigiert ihn.`
+    : `Kein Verhörer diesmal: "misheard" ist genau der gesagte Satz. "reply" ist die Antwort von ${args.character}.`}
+Die Antwort ist wörtliche Rede von ${args.character}, 1 bis 3 Sätze, ohne Anführungszeichen außen herum. Sie wiederholt das Gesagte nicht, sondern reagiert darauf und bringt die Szene einen kleinen Schritt weiter. Sprich ${args.speaker} gern mit Namen an.
+"mood": die Stimmung der Antwort.`;
 }
 
 export function wishPrompt(ctx: StoryContext, playerName: string, said: string): string {

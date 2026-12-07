@@ -16,7 +16,7 @@ export interface Player {
   item?: string;
 }
 
-export type Control = "vote" | "pack" | "beat" | "pass" | "guess" | "tap" | "find";
+export type Control = "vote" | "pack" | "beat" | "pass" | "guess" | "tap" | "find" | "sync" | "secret" | "route";
 
 export interface TaskSpec {
   control: Control;
@@ -38,6 +38,20 @@ export interface TaskSpec {
   answer?: number;
   /** For the sheep counting: how many sheep the TV draws. */
   sheep?: number;
+  /** For beat: the whole group shares one goal and has this long (game ms); the TV counts down. */
+  limitMs?: number;
+  /** For find: private hints per player, shown only on that player's phone. */
+  clues?: Record<string, string[]>;
+  /** For secret: who knows the secret word (not an assignee) and the word itself. */
+  secret?: { holder: string; word: string };
+  /** For route: the correct sequence (indices into options) and the turn order. */
+  route?: number[];
+  turns?: string[];
+  /** For sync: taps count as together when they lie within this window (game ms). */
+  windowMs?: number;
+  /** Attempt number of a challenge (1-based) and its maximum, for the screens. */
+  attempt?: number;
+  attempts?: number;
 }
 
 export interface TaskView extends TaskSpec {
@@ -48,20 +62,29 @@ export interface TaskView extends TaskSpec {
   /** Beat taps so far per player; pass chain so far. */
   progress: Record<string, number>;
   chain?: string[];
-  /** Filled when the task is over, for the TV reveal. */
-  result?: { winner?: string; counts?: number[]; answer?: number; values?: Record<string, number | string> };
+  /** For route: directions entered so far. */
+  entries?: number[];
+  /** For beat with a limit: when time runs out (epoch ms; moves on while paused). */
+  endsAt?: number;
+  /** Filled when the task is over, for the TV reveal. success is set for challenges. */
+  result?: { winner?: string; counts?: number[]; answer?: number; values?: Record<string, number | string>; success?: boolean; rescued?: boolean };
 }
 
 export type Current =
   | { kind: "lobby" }
   | { kind: "traits" }
   | { kind: "title"; id: string; title: string; subtitle: string; chapter: number }
-  | { kind: "say"; id: string; who: string; voice: Voice; text: string; speakerId?: string; mood?: string }
+  | { kind: "say"; id: string; who: string; voice: Voice; text: string; speakerId?: string; mood?: string;
+      /** What a player just said, shown above the reply (never read aloud). */
+      quote?: { speakerId: string; text: string; misheard?: boolean } }
   | { kind: "verse"; id: string; ref: string; text: string }
   | TaskView
-  | { kind: "listen"; id: string; speaker: string; prompt: string; suggestions: string[]; partial: string; character: string }
+  | { kind: "listen"; id: string; speaker: string; prompt: string; suggestions: string[]; partial: string; character: string;
+      /** The microphone only listens after the speaker pressed "Jetzt sprechen". */
+      mic: boolean }
   | { kind: "thinking"; id: string; text: string }
   | { kind: "mishear"; id: string; speaker: string; said: string; heard: string }
+  | { kind: "memo"; id: string; prompt: string; items: string[] }
   | { kind: "song"; id: string; songId: string; title: string; verses: string[][]; /** Verse shown now (0-based). */ verse: number }
   | { kind: "blessing"; id: string; playerId: string; text: string }
   | { kind: "end"; id: string; title: string };
@@ -86,6 +109,8 @@ export interface StoryContext {
   log: string[];
   keptMishears: string[];
   steerBack: boolean;
+  /** Mishears and jokes from earlier evenings: do not use them again. */
+  avoid: string[];
 }
 
 export interface SpeechRequest {
@@ -95,15 +120,20 @@ export interface SpeechRequest {
   speakerId: string;
   said: string;
   mishear: boolean;
+  /** Kind of character, for prepared answers: gabriel, donkey, innkeeper, host, herod. */
+  role?: CharacterRole;
+  /** Prepared answer when the speaker tapped one of the suggestions (offline narrator). */
+  preparedReply?: string;
 }
+
+export type CharacterRole = "gabriel" | "donkey" | "innkeeper" | "host" | "herod";
 
 export interface SpeechResult {
   /** Gabriel's misheard version (equals `said` when no mishear was planned). */
   heard: string;
-  replyKept: string;
-  replyRepaired: string;
-  moodKept?: string;
-  moodRepaired?: string;
+  /** The character answers what Gabriel heard. */
+  reply: string;
+  mood?: string;
 }
 
 export interface WishResult {
@@ -123,6 +153,8 @@ export interface Narrator {
   station<K extends StationId>(id: K, ctx: StoryContext): Promise<StationScript<K>>;
   /** Start drafting a station in the background (downtime thinking). Optional. */
   prefetch?(id: StationId, ctx: StoryContext): Promise<StationScript | null> | void;
+  /** Narrators that do not depend on the evening so far pick every station up front (voices are rendered early). */
+  plan?(ctx: StoryContext): Promise<{ [K in StationId]?: StationScript<K> }>;
   speech(req: SpeechRequest, ctx: StoryContext): Promise<SpeechResult>;
   wish(playerId: string, said: string, ctx: StoryContext): Promise<WishResult>;
   keepsake(ctx: StoryContext, blessings: Record<string, string>): Promise<Keepsake>;

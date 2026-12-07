@@ -20,9 +20,9 @@ const clone = (s: ClientState): ClientState => structuredClone(s);
 function keyOf(s: ClientState): string {
   const c = s.current;
   switch (c.kind) {
-    case "task": return `task-${c.control}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
-    case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}`;
-    case "listen": return `listen${c.partial ? "-partial" : ""}`;
+    case "task": return `task-${c.control}${c.attempt && c.attempt > 1 ? "-retry" : ""}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
+    case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}${c.quote ? "-quote" : ""}`;
+    case "listen": return `listen${c.mic ? "-mic" : ""}${c.partial ? "-partial" : ""}`;
     default: return s.phase === "end" ? `end-${c.kind}` : c.kind;
   }
 }
@@ -32,9 +32,10 @@ function youFor(s: ClientState): string | null {
   const c = s.current;
   if (c.kind === "task") {
     if (c.control === "pass") return c.chain?.at(-1) ?? c.holder ?? c.assignees[0];
+    if (c.control === "route") { const turns = c.turns ?? c.assignees; return turns[(c.entries?.length ?? 0) % turns.length]; }
     return c.assignees.find((id) => !c.done.includes(id)) ?? c.assignees[0];
   }
-  if (c.kind === "listen") return s.players.find((p) => p.roleName === c.speaker || p.name === c.speaker)?.id ?? s.players[0].id;
+  if (c.kind === "listen") return c.speaker;
   if (c.kind === "blessing") return c.playerId;
   if (s.phase === "traits") return s.players.find((p) => !p.trait)?.id ?? s.players[0].id;
   return s.players[0]?.id ?? null;
@@ -83,6 +84,13 @@ const story = entries.find((e) => e.key === "say-narrator");
 if (story) entries.push({ key: "pause", state: { ...clone(story.state), paused: true }, you: story.you });
 const say = entries.find((e) => e.key === "say-gabriel-after-task");
 if (say) entries.push({ key: "thinking", state: { ...clone(say.state), current: { kind: "thinking", id: "demo-thinking", text: "Gabriel blättert in seinen Notizen …" } }, you: say.you });
+// The speaker pressed "Jetzt sprechen" (bots never do), the password holder's phone, the menu.
+const listen = entries.find((e) => e.key === "listen");
+if (listen && listen.state.current.kind === "listen") {
+  entries.push({ key: "listen-mic", state: { ...clone(listen.state), current: { ...listen.state.current, mic: true, partial: "Wir suchen ein Zimmer für" } }, you: listen.you });
+}
+const secret = entries.find((e) => e.key === "task-secret");
+if (secret && secret.state.current.kind === "task") entries.push({ key: "task-secret-holder", state: clone(secret.state), you: secret.state.current.secret?.holder ?? null });
 ws.close();
 app.stop();
 

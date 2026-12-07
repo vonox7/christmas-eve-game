@@ -1,4 +1,5 @@
 // Start: bun run start   (practice with bots: bun run probe)
+import { join } from "node:path";
 import { createApp, lanAddress } from "./app.ts";
 
 const env = process.env;
@@ -11,6 +12,8 @@ const app = createApp({
   bots: Number(env.BOTS ?? 0),
   fakeTv: !!env.FAKE_TV,
   dev: !!env.DEV,
+  // Practice runs with bots do not overwrite the saved real game.
+  stateDir: join(import.meta.dir, "..", env.BOTS ? "state/practice" : "state"),
 });
 
 const ip = lanAddress();

@@ -20,12 +20,20 @@ Out of the box the game is **free and offline**:
 | What | Default (free) | Optional (paid) |
 | --- | --- | --- |
 | Voices | The Mac's own German voices (`say`) | `VOICE_ENGINE=gemini` + `GEMINI_API_KEY` |
-| Narrator | Prepared texts, 3 variants per station | `NARRATOR=claude` + `ant auth login` (live, different every time) |
+| Narrator | Prepared texts, 2 variants per station (the next evening gets the other one) | `NARRATOR=claude` + `ant auth login` (live, different every time) |
 
 **Better voices, still free:** System Settings › Accessibility › Read & Speak › System voice ›
 Manage Voices… › German: download Anna, Petra, Helena, Yannick, Markus, Viktor and Martin
 (Premium or Enhanced). The game picks them up automatically; `bun run check-keys` shows which
 speaker gets which voice. There are no Austrian voices on macOS; the Austrian touch is in the words.
+
+**Gemini voices without waiting:** Gemini allows only a few requests per minute. The server
+renders every line that comes up on any evening in the background at each start and keeps them in
+`cache/voices/` (cached lines cost nothing). To do it in advance and watch the progress:
+`bun run prerender` (about 145 lines, at most about $0.31 the first time).
+
+**Bible verses:** the Menge-Bibel (public domain). To use another translation, put the verses in
+`bible.local.json` (git ignores it), e.g. `{"inn": {"ref": "Lk 2,7", "text": "…"}}`.
 
 **Family details (optional):** without `family.json` everyone simply types their name on the
 phone. To have names ready to tap, add photos and give the live narrator a few family memories,
@@ -41,11 +49,22 @@ copy `family.example.json` to `family.json` and edit it (photo file names refer 
 4. Everyone opens the phone address shown on the TV, types their name and picks a role.
 5. Press **Los geht's** on the TV (or Enter).
 
+The microphone only listens after the speaker taps **Jetzt sprechen** on their phone (or M on the
+laptop). Tasks can fail; each gets 3 tries, after the third one the angel helps out.
+
+Everyone's phone has a small **⋯** menu with *Pause* and *Einen Schritt zurück* (undo: the last
+question is asked again). The game is saved after every step in `state/`: if the server is
+restarted, it continues where it stopped, paused. To throw away a saved game (e.g. after a trial
+run), press *Neues Spiel beginnen* on the TV's pause screen. A tiny grey status line at the bottom
+left of the TV shows what the game and the voices are doing.
+
 Keyboard on the laptop (shown only on the setup screen):
 
 | Key | Action |
 | --- | --- |
 | Space | Pause / continue |
+| U | Undo: back to the last question |
+| M | Microphone on / off for the current speaker |
 | N | Skip the current step |
 | R | Repeat the last line |
 | T | Type what someone said (if the microphone missed it) |
@@ -59,7 +78,7 @@ Optional sing-along recordings: `public/music/come_little_children.mp3` and
 
 ```bash
 bun run probe            # real game with 3 bots filling seats (uses your voice setting)
-bun run sim              # bots play everything, fast, with a fake TV (voices off: free)
+bun run sim              # bots play everything, fast, with a fake TV (voices off: free; saves to state/practice)
 bun run demo             # records every screen to public/demo.json; then /tv?demo=0 (Page Up/Down)
 bun run check            # type check + all tests (never call Gemini or Claude, see tests/preload.ts)
 ```

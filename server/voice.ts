@@ -126,8 +126,14 @@ export interface VoiceOptions {
   fetch?: typeof fetch;
   /** Parallel background renders. */
   concurrency?: number;
-  liveTimeoutMs?: number;
-  aheadTimeoutMs?: number;
+  /** Gemini: requests allowed per window (default GEMINI_RPM from .env, else 10: the "Tier 1" limit). */
+  requestsPerMinute?: number;
+  /** Length of that window (tests shorten it). */
+  rateWindowMs?: number;
+  /** Gemini: how long the TV waits for a line before the Mac speaks it instead. */
+  liveWaitMs?: number;
+  /** Gemini: timeout of one request. */
+  requestTimeoutMs?: number;
 }
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -163,14 +169,19 @@ export class Voice {
   readonly model: string;
   /** What the startup line and the /voices page show. */
   readonly label: string;
-  /** German macOS voices found on this Mac. */
+  /** German macOS voices found on this Mac (the voices, or Gemini's stand-in when it is too slow). */
   readonly installed: string[] = [];
-  readonly stats = { hits: 0, rendered: 0, failed: 0, ahead: 0, liveMs: [] as number[] };
+  readonly stats = { hits: 0, rendered: 0, failed: 0, ahead: 0, fallbacks: 0, rateWaits: 0, liveMs: [] as number[] };
   private dir: string;
   private fetch: typeof fetch;
   private inflight = new Map<string, Promise<string | null>>();
   private queue: { line: Line; key: string }[] = [];
+  /** Lines that might come up some evening (warm-up at server start); only rendered when nothing else waits. */
+  private warmQueue: { line: Line; key: string }[] = [];
   private running = 0;
+  /** Gemini requests sent in the current window, and a pause Gemini asked for (429). */
+  private sent: number[] = [];
+  private pausedUntil = 0;
 
   constructor(private o: VoiceOptions = {}) {
     const env = process.env.VOICE_ENGINE;
@@ -187,7 +198,8 @@ export class Voice {
       const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
       this.enabled = !!key;
       this.o.apiKey = key;
-      this.label = `Gemini (${this.model})`;
+      this.installed = o.macVoices ?? macVoices();
+      this.label = `Gemini (${this.model})${this.installed.length ? ", macOS voices when Gemini is too slow" : ""}`;
     }
     this.dir = o.dir ?? join(import.meta.dir, "..", "cache", "voices");
     this.fetch = o.fetch ?? fetch;
@@ -195,7 +207,11 @@ export class Voice {
   }
 
   key(line: Line): string {
-    const id = this.engine === "macos"
+    return this.keyFor(this.engine, line);
+  }
+
+  private keyFor(engine: Engine, line: Line): string {
+    const id = engine === "macos"
       ? ["macos", this.macCast(line).voice, this.macCast(line).rate]
       : [this.model, castFor(line.kind, line.who, line.mood).voice, castFor(line.kind, line.who, line.mood).style];
     return createHash("sha1").update(JSON.stringify([...id, clean(line.text)])).digest("hex");
@@ -216,49 +232,75 @@ export class Voice {
     if (existsSync(this.file(key))) { this.stats.hits++; return this.file(key); }
     // Jump the queue: a live line beats background work.
     this.queue = this.queue.filter((q) => q.key !== key);
+    this.warmQueue = this.warmQueue.filter((q) => q.key !== key);
     const started = Date.now();
-    const out = await this.render(line, key, this.o.liveTimeoutMs ?? 20000);
-    if (out) this.stats.liveMs.push(Date.now() - started);
-    return out;
+    const job = this.render(line, key, true);
+    const out = this.engine === "gemini" && this.installed.length
+      ? await Promise.race([job, Bun.sleep(this.o.liveWaitMs ?? 8000).then(() => null)])
+      : await job;
+    if (out) { this.stats.liveMs.push(Date.now() - started); return out; }
+    if (this.engine !== "gemini" || !this.installed.length) return null;
+    // Gemini is too slow or refused: the Mac speaks this one. Gemini keeps working on it in the
+    // background, so a repeat of the line gets the Gemini voice.
+    this.stats.fallbacks++;
+    const fallback = this.keyFor("macos", line);
+    return existsSync(this.file(fallback)) ? this.file(fallback) : this.sayMac(line, fallback);
   }
 
-  /** Renders lines in the background, a few at a time. */
+  /** Renders lines in the background, a few at a time, in the order they will be spoken. */
   ahead(lines: Line[]) {
+    this.enqueue(lines, this.queue);
+  }
+
+  /**
+   * Lines that are likely in any evening (fixed texts, prepared stations). Rendered once and kept
+   * on disk, so on the evening itself almost everything is ready. Game lines always go first.
+   */
+  warm(lines: Line[]) {
+    this.enqueue(lines, this.warmQueue);
+  }
+
+  private enqueue(lines: Line[], into: { line: Line; key: string }[]) {
     if (!this.enabled) return;
     for (const line of lines) {
       if (!clean(line.text)) continue;
       const key = this.key(line);
-      if (existsSync(this.file(key)) || this.inflight.has(key) || this.queue.some((q) => q.key === key)) continue;
-      this.queue.push({ line, key });
+      if (existsSync(this.file(key)) || this.inflight.has(key) || this.queue.some((q) => q.key === key) || into.some((q) => q.key === key)) continue;
+      into.push({ line, key });
     }
     this.pump();
   }
 
+  /** What the voice renderer is doing, for the TV's status line. */
+  status() {
+    return {
+      engine: this.engine, queued: this.queue.length, warming: this.warmQueue.length, running: this.running,
+      rendered: this.stats.rendered, hits: this.stats.hits, fallbacks: this.stats.fallbacks, failed: this.stats.failed,
+      waitingForLimit: Math.max(0, Math.round((this.pausedUntil - Date.now()) / 1000)),
+    };
+  }
+
   /** Resolves when the background queue is empty (tests and the prep script). */
-  async idle() {
-    while (this.queue.length || this.running) await Bun.sleep(20);
+  async idle(includeWarm = false) {
+    while (this.queue.length || this.running || (includeWarm && this.warmQueue.length)) await Bun.sleep(20);
   }
 
   private pump() {
-    while (this.running < (this.o.concurrency ?? 3) && this.queue.length) {
-      const { line, key } = this.queue.shift()!;
+    while (this.running < (this.o.concurrency ?? 3) && (this.queue.length || this.warmQueue.length)) {
+      const { line, key } = (this.queue.length ? this.queue : this.warmQueue).shift()!;
       this.running++;
       this.stats.ahead++;
-      this.render(line, key, this.o.aheadTimeoutMs ?? 60000).finally(() => { this.running--; this.pump(); });
+      this.render(line, key, false).finally(() => { this.running--; this.pump(); });
     }
   }
 
-  private render(line: Line, key: string, timeoutMs: number): Promise<string | null> {
+  private render(line: Line, key: string, live: boolean): Promise<string | null> {
     if (!this.enabled) return Promise.resolve(null);
     const existing = this.inflight.get(key);
     if (existing) return existing;
-    const job = this.synthesize(line, key, timeoutMs).finally(() => this.inflight.delete(key));
+    const job = (this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, live)).finally(() => this.inflight.delete(key));
     this.inflight.set(key, job);
     return job;
-  }
-
-  private async synthesize(line: Line, key: string, timeoutMs: number): Promise<string | null> {
-    return this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, timeoutMs);
   }
 
   private async sayMac(line: Line, key: string): Promise<string | null> {
@@ -278,7 +320,28 @@ export class Voice {
     return this.file(key);
   }
 
-  private async gemini(line: Line, key: string, timeoutMs: number): Promise<string | null> {
+  /**
+   * Waits for a free request under Gemini's per-minute limit. Background work keeps a little room
+   * for lines the TV needs right now. Returns false if the wait would pass the deadline.
+   */
+  private async slot(live: boolean, deadline: number): Promise<boolean> {
+    const window = this.o.rateWindowMs ?? 60000;
+    const perWindow = this.o.requestsPerMinute ?? (Number(process.env.GEMINI_RPM) || 10);
+    const limit = Math.max(1, live ? perWindow - 1 : perWindow - 3);
+    let waited = false;
+    for (;;) {
+      const now = Date.now();
+      this.sent = this.sent.filter((t) => now - t < window);
+      const full = this.sent.length >= limit ? this.sent[this.sent.length - limit] + window - now : 0;
+      const wait = Math.max(this.pausedUntil - now, full);
+      if (wait <= 0) { this.sent.push(now); return true; }
+      if (now + wait > deadline) return false;
+      if (!waited) { waited = true; this.stats.rateWaits++; }
+      await Bun.sleep(Math.min(wait, 250));
+    }
+  }
+
+  private async gemini(line: Line, key: string, live: boolean): Promise<string | null> {
     const cast = castFor(line.kind, line.who, line.mood);
     const body = {
       model: this.model,
@@ -286,35 +349,46 @@ export class Voice {
       response_format: { type: "audio" },
       generation_config: { speech_config: [{ voice: cast.voice }] },
     };
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // A live line may wait a little; background lines wait as long as it takes.
+    const deadline = Date.now() + (live ? (this.o.liveWaitMs ?? 8000) : 15 * 60000);
+    const fail = (why: string) => {
+      this.stats.failed++;
+      console.warn(`[voice] ${line.kind}/${line.who ?? ""} failed: ${why}`);
+      return null;
+    };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!(await this.slot(live, deadline))) return live ? null : fail("rate limit wait too long");
       try {
         const res = await this.fetch(ENDPOINT, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": this.o.apiKey! },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(this.o.requestTimeoutMs ?? 30000),
         });
         if (!res.ok) {
           const msg = (await res.text()).slice(0, 300);
-          if ((res.status === 429 || res.status >= 500) && attempt === 0) { await Bun.sleep(800); continue; }
-          throw new Error(`${res.status} ${msg}`);
+          if (res.status === 429) {
+            // Over the per-minute limit: pause all requests for as long as Gemini asks, then retry.
+            const seconds = Number(msg.match(/retry in ([\d.]+)\s*s/i)?.[1] ?? 10);
+            this.pausedUntil = Math.max(this.pausedUntil, Date.now() + seconds * 1000);
+            continue;
+          }
+          if (res.status >= 500) { await Bun.sleep(800 * (attempt + 1)); continue; }
+          return fail(`${res.status} ${msg}`);
         }
         const data = audioFrom(await res.json());
-        if (!data) throw new Error("no audio in the response");
+        if (!data) return fail("no audio in the response");
         const tmp = `${this.file(key)}.${process.pid}.tmp`;
         writeFileSync(tmp, toWav(Buffer.from(data, "base64")));
         renameSync(tmp, this.file(key));
         this.stats.rendered++;
         return this.file(key);
       } catch (e) {
-        if (attempt === 1 || !(e instanceof Error && e.name === "TimeoutError")) {
-          this.stats.failed++;
-          console.warn(`[voice] ${line.kind}/${line.who ?? ""} failed: ${e instanceof Error ? e.message : e}`);
-          return null;
-        }
+        if (e instanceof Error && e.name === "TimeoutError") continue;
+        return fail(e instanceof Error ? e.message : String(e));
       }
     }
-    return null;
+    return fail("still refused after 4 attempts");
   }
 }
 
@@ -340,5 +414,5 @@ export const SAMPLES: (Line & { when: string })[] = [
   { kind: "character", who: "Wirt", when: "Die Wirte in der Herbergssuche", text: "Ein Zimmer? Heute? Ganz Bethlehem ist voll bis unters Dach! Höchstens noch der Stall hinten." },
   { kind: "character", who: "Wirtin", when: "Die freundliche Wirtin", text: "Ach, ihr Armen, kommt herein. Im Stall ist es warm, und das Heu ist frisch." },
   { kind: "character", who: "König Herodes", when: "Herodes bei den Sterndeutern", text: "Ein neuer König, sagt ihr? Wie reizend. Sagt mir doch Bescheid, wenn ihr ihn gefunden habt." },
-  { kind: "player", who: "Spieler", when: "Spielerantworten, die Gabriel wiederholt", text: "Wir suchen ein Zimmer für die Nacht, bitte!" },
+  { kind: "player", who: "Spieler", when: "Die bibelfeste Person ruft dazwischen", mood: "proud to know better", text: "So steht's aber nicht geschrieben!" },
 ];

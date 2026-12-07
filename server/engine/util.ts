@@ -1,15 +1,20 @@
 // Small injectable helpers: seeded randomness and a scalable clock, so the engine runs
 // in real time on Christmas Eve and in milliseconds in tests.
 
-export type Rng = () => number;
+export type Rng = (() => number) & { state?: number };
 
-/** Park–Miller minimal standard generator. Same seed, same game. */
+/**
+ * Park–Miller minimal standard generator. Same seed, same game. Its `state` can be read and set,
+ * so a saved game replays with exactly the same random choices.
+ */
 export function seededRng(seed: number): Rng {
   let s = Math.abs(Math.floor(seed)) % 2147483647 || 1;
-  return () => {
+  const next = (() => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
-  };
+  }) as Rng;
+  Object.defineProperty(next, "state", { get: () => s, set: (v: number) => { s = v; }, enumerable: true });
+  return next;
 }
 
 export function pick<T>(rng: Rng, list: readonly T[]): T {

@@ -1,5 +1,10 @@
-// Bible verses (Luther 1912, public domain) and carol lyrics (public domain).
+// Bible verses: Menge-Bibel (Hermann Menge, 1939; public domain), a clear modern German
+// translation. To read another translation (for example the Einheitsübersetzung from your own
+// Bible), put the texts into bible.local.json next to package.json: { "inn": { "ref": "Lukas 2,7",
+// "text": "…" }, … }. That file stays on the laptop. Carol lyrics are public domain.
 // Only these two carols exist in the game, on purpose.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface Verse {
   ref: string;
@@ -9,33 +14,44 @@ export interface Verse {
 export const VERSES: Record<string, Verse> = {
   annunciation: {
     ref: "Lukas 1,30–31",
-    text: "Und der Engel sprach zu ihr: Fürchte dich nicht, Maria! du hast Gnade bei Gott gefunden. Siehe, du wirst schwanger werden im Leibe und einen Sohn gebären, des Namen sollst du Jesus heißen.",
+    text: "Da sagte der Engel zu ihr: Fürchte dich nicht, Maria, denn du hast Gnade bei Gott gefunden! Wisse wohl: du wirst guter Hoffnung werden und Mutter eines Sohnes, dem du den Namen Jesus geben sollst.",
   },
   journey: {
     ref: "Lukas 2,4–5",
-    text: "Da machte sich auf auch Joseph aus Galiläa, aus der Stadt Nazareth, in das jüdische Land zur Stadt Davids, die da heißt Bethlehem, darum daß er von dem Hause und Geschlechte Davids war, auf daß er sich schätzen ließe mit Maria, seinem vertrauten Weibe, die war schwanger.",
+    text: "So zog denn auch Joseph von Galiläa aus der Stadt Nazareth nach Judäa hinauf nach der Stadt Davids, die Bethlehem heißt, weil er aus Davids Hause und Geschlecht stammte, um sich daselbst mit Maria, seiner jungen Ehefrau, die guter Hoffnung war, einschätzen zu lassen.",
   },
   inn: {
     ref: "Lukas 2,7",
-    text: "Und sie gebar ihren ersten Sohn und wickelte ihn in Windeln und legte ihn in eine Krippe; denn sie hatten sonst keinen Raum in der Herberge.",
+    text: "Und sie gebar ihren ersten Sohn, den sie in Windeln wickelte und in eine Krippe legte, weil es sonst keinen Platz in der Herberge für sie gab.",
   },
   shepherds: {
     ref: "Lukas 2,10–11",
-    text: "Und der Engel sprach zu ihnen: Fürchtet euch nicht! siehe, ich verkündige euch große Freude, die allem Volk widerfahren wird; denn euch ist heute der Heiland geboren, welcher ist Christus, der HERR, in der Stadt Davids.",
+    text: "Der Engel aber sagte zu ihnen: Fürchtet euch nicht! Denn wisset wohl: ich verkündige euch große Freude, die dem ganzen Volke widerfahren wird; denn euch ist heute ein Retter geboren, welcher ist Christus, der Herr, in der Stadt Davids.",
   },
   star: {
     ref: "Matthäus 2,9–10",
-    text: "Und siehe, der Stern, den sie im Morgenland gesehen hatten, ging vor ihnen hin, bis daß er kam und stand oben über, da das Kindlein war. Da sie den Stern sahen, wurden sie hocherfreut.",
+    text: "Und siehe da, der Stern, den sie im Osten gesehen hatten, ging vor ihnen her, bis er endlich über dem Ort stehen blieb, wo das Kindlein sich befand. Als sie den Stern erblickten, wurden sie hoch erfreut.",
   },
   manger: {
     ref: "Matthäus 2,11",
-    text: "Und gingen in das Haus und fanden das Kindlein mit Maria, seiner Mutter, und fielen nieder und beteten es an und taten ihre Schätze auf und schenkten ihm Gold, Weihrauch und Myrrhe.",
+    text: "Sie traten in das Haus ein und sahen das Kindlein bei seiner Mutter Maria, warfen sich vor ihm nieder und huldigten ihm; alsdann taten sie ihre Schatzbeutel auf und brachten ihm Geschenke dar: Gold, Weihrauch und Myrrhe.",
   },
   closing: {
     ref: "Lukas 2,19",
-    text: "Maria aber behielt alle diese Worte und bewegte sie in ihrem Herzen.",
+    text: "Maria aber bewahrte alle diese Mitteilungen im Gedächtnis und bedachte sie in ihrem Herzen.",
   },
 };
+
+/** Texts from bible.local.json replace the built-in ones, verse by verse. */
+const LOCAL = join(import.meta.dir, "..", "..", "bible.local.json");
+if (existsSync(LOCAL)) {
+  try {
+    const own = JSON.parse(readFileSync(LOCAL, "utf8")) as Record<string, Partial<Verse>>;
+    for (const [k, v] of Object.entries(own)) if (VERSES[k] && v?.text?.trim()) VERSES[k] = { ref: v.ref?.trim() || VERSES[k].ref, text: v.text.trim() };
+  } catch (e) {
+    console.warn(`[bible] bible.local.json ignored: ${e instanceof Error ? e.message : e}`);
+  }
+}
 
 export interface Song {
   id: string;

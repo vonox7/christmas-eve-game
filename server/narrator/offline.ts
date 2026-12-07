@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { traitById } from "../content/cast.ts";
 import { offlineMishear } from "../content/mishear.ts";
 import { FALLBACK, LIST_MINIMUMS, SCHEMAS, type StationId, type StationScript } from "../content/scripts.ts";
-import type { Keepsake, Narrator, SpeechRequest, SpeechResult, StoryContext, WishResult } from "../engine/types.ts";
+import type { CharacterRole, Keepsake, Narrator, SpeechRequest, SpeechResult, StoryContext, WishResult } from "../engine/types.ts";
 import { pick, type Rng } from "../engine/util.ts";
+import { History, textKey } from "../history.ts";
 
 export const DRAFTS_FILE = join(import.meta.dir, "..", "..", "drafts", "stations.json");
 
@@ -29,6 +30,11 @@ export function loadDrafts(file = DRAFTS_FILE): { [K in StationId]?: StationScri
   }
 }
 
+/** Every prepared variant of a station (drafts first), normalized. */
+export function preparedScripts<K extends StationId>(id: K, drafts = loadDrafts()): StationScript<K>[] {
+  return [...((drafts[id] ?? []) as StationScript<K>[]), ...(FALLBACK[id] as StationScript<K>[])].map((s) => normalize(id, structuredClone(s)));
+}
+
 /** Tops up short lists and clamps numbers so the engine can rely on the shape. */
 export function normalize<K extends StationId>(id: K, script: StationScript<K>): StationScript<K> {
   const base = FALLBACK[id][0] as Record<string, unknown>;
@@ -46,17 +52,45 @@ export function normalize<K extends StationId>(id: K, script: StationScript<K>):
   return s as StationScript<K>;
 }
 
-const CHARACTER_REPLIES = {
-  kept: [
-    "„{heard}“? Nun gut. Im Himmel nimmt man es, wie es kommt. Dann machen wir das eben so.",
-    "Ah, „{heard}“! Eine ungewöhnliche Antwort. Aber ich werde sie weitergeben, Wort für Wort.",
-    "„{heard}“ … Das schreibe ich mir auf. Das glaubt mir oben sonst keiner.",
+/**
+ * Answers when Gabriel misheard: the character reacts to the misheard sentence. That is the gag,
+ * so here (and only here) the words are quoted.
+ */
+const MISHEARD_REPLIES: Record<CharacterRole, string[]> = {
+  gabriel: [
+    "„{heard}“? Das ist eine ungewöhnliche Antwort. Ich gebe sie trotzdem genau so nach oben weiter.",
+    "„{heard}“ … Gut, das schreibe ich mir so auf. Oben werden sie staunen.",
+    "„{heard}“! Davon steht in meinen Unterlagen nichts. Aber es gefällt mir.",
+    "Aha, „{heard}“. Ich nicke jetzt einmal, als hätte ich alles verstanden.",
   ],
-  repaired: [
-    "Ah, jetzt verstehe ich: „{said}“. Danke, das ist eine gute Antwort.",
-    "„{said}“. Wunderbar. Genau das wollte ich hören.",
-    "Jetzt ist der Empfang klar: „{said}“. So soll es sein.",
+  donkey: [
+    "„{heard}“? Ich bin nur ein Esel, aber so etwas habe ich noch nie gehört. Na gut, ich gehe. Aus reiner Neugier.",
+    "Hast du gerade „{heard}“ gesagt? Das ist das Netteste, was man mir je gesagt hat. Glaube ich.",
+    "„{heard}“. Hm. Darüber muss ich nachdenken. Am besten im Gehen.",
   ],
+  innkeeper: [
+    "„{heard}“? Was soll denn das heißen? Nein, nein, voll ist voll.",
+    "Wie bitte, „{heard}“? Das ist das Seltsamste, was ich heute gehört habe. Und ich hatte schon einen Gast mit einem Kamel im Zimmer.",
+    "„{heard}“ … So redet man also in Nazareth? Bei uns in Bethlehem sagt man einfach Gute Nacht.",
+  ],
+  host: [
+    "„{heard}“? Ach, ihr seid ja ganz durcheinander vor Müdigkeit. Kommt herein, hinten im Stall ist es warm.",
+    "„{heard}“, sagst du? Das habe ich noch nie gehört, aber es klingt freundlich. Kommt mit!",
+  ],
+  herod: [
+    "„{heard}“? Wie geheimnisvoll. Ich lasse sofort meine Schriftgelehrten nachschlagen, was das bedeutet.",
+    "Soso, „{heard}“. Ich merke mir das. Ich merke mir alles.",
+    "„{heard}“ … Ist das eine Geheimsprache aus dem Morgenland? Sehr verdächtig. Und sehr interessant.",
+  ],
+};
+
+/** Answers to free speech (no suggestion tapped), without repeating what was said. */
+const FREE_REPLIES: Record<CharacterRole, string[]> = {
+  gabriel: ["Schön gesagt. Genau so soll es sein.", "Das richte ich oben aus, Wort für Wort.", "Da wird sich der ganze Himmel freuen.", "Danke. Das hat gutgetan, nach dem langen Flug."],
+  donkey: ["Na gut. Weil du so nett fragst. Aber oben will ich eine Pause.", "Hm. Überzeugend. Ich gehe, aber nur ganz langsam.", "Das hat mir noch keiner gesagt. Also gut, auf geht's."],
+  innkeeper: ["Das glaube ich euch ja. Aber es ist wirklich alles voll. Versucht es weiter hinten in der Gasse.", "Ich würde ja gern, aber ich habe keinen Platz, nicht einmal für eine Maus.", "Tut mir leid, so leid. Aber mein Haus platzt aus allen Nähten."],
+  host: ["Kommt herein, kommt herein. Hinten im Stall ist Platz für euch.", "Das passt schon. Einen warmen Platz findet man bei mir immer.", "Ich bringe euch gleich eine Decke und etwas Warmes zu trinken."],
+  herod: ["Wie interessant. Gebt mir Bescheid, sobald ihr mehr wisst.", "Soso. Ich bin ganz Ohr, wie ihr seht.", "Wunderbar. Wir bleiben in Verbindung, meine Freunde."],
 };
 
 const BLESSINGS: Record<string, string> = {
@@ -78,21 +112,41 @@ const BLESSINGS: Record<string, string> = {
 export class OfflineNarrator implements Narrator {
   readonly name: string = "offline";
   private drafts = loadDrafts();
-  constructor(private rng: Rng) {}
+  /** Which variant each station gets this evening, chosen once. */
+  private chosen = new Map<StationId, StationScript>();
+  private history: History;
+
+  constructor(private rng: Rng, history?: History) {
+    this.history = history ?? new History();
+  }
+
+  /** The prepared variant for a station: one nobody played before, when possible. */
+  private choose<K extends StationId>(id: K): StationScript<K> {
+    if (!this.chosen.has(id)) {
+      const pool = [...((this.drafts[id] ?? []) as StationScript<K>[]), ...(FALLBACK[id] as StationScript<K>[])];
+      const pickd = this.history.fresh(`station:${id}`, pool, this.rng, (s) => textKey((s as { intro: string }).intro));
+      this.chosen.set(id, normalize(id, structuredClone(pickd)) as StationScript);
+    }
+    return structuredClone(this.chosen.get(id)) as StationScript<K>;
+  }
+
+  async plan(_ctx: StoryContext) {
+    return Object.fromEntries((Object.keys(SCHEMAS) as StationId[]).map((id) => [id, this.choose(id)]));
+  }
 
   async station<K extends StationId>(id: K, _ctx: StoryContext): Promise<StationScript<K>> {
-    const pool = [...((this.drafts[id] ?? []) as StationScript<K>[]), ...(FALLBACK[id] as StationScript<K>[])];
-    return normalize(id, structuredClone(pick(this.rng, pool)));
+    return this.choose(id);
   }
 
   async speech(req: SpeechRequest, _ctx: StoryContext): Promise<SpeechResult> {
-    const heard = req.mishear ? offlineMishear(req.said, this.rng).heard : req.said;
-    const fill = (t: string) => t.replace("{heard}", heard).replace("{said}", req.said);
-    return {
-      heard,
-      replyKept: fill(pick(this.rng, CHARACTER_REPLIES.kept)),
-      replyRepaired: fill(pick(this.rng, CHARACTER_REPLIES.repaired)),
-    };
+    const role: CharacterRole = req.role ?? "gabriel";
+    if (req.mishear) {
+      const m = offlineMishear(req.said, this.rng, (key) => this.history.seen("mishear", key));
+      if (m.key) this.history.mark("mishear", m.key);
+      const reply = this.history.fresh(`misheard:${role}`, MISHEARD_REPLIES[role], this.rng).replace("{heard}", m.heard.replace(/[.!?…]+$/, ""));
+      return { heard: m.heard, reply };
+    }
+    return { heard: req.said, reply: req.preparedReply ?? this.history.fresh(`reply:${role}`, FREE_REPLIES[role], this.rng) };
   }
 
   async wish(playerId: string, said: string, ctx: StoryContext): Promise<WishResult> {

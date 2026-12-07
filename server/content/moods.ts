@@ -8,8 +8,6 @@ export const MOODS = {
   verse: "reverent and calm, slow, with small pauses",
   blessing: "tender and solemn, slow and warm",
   misheard: "completely convinced, does not notice he misheard",
-  kept: "amused, with a shrug",
-  repaired: "relieved and a little sheepish",
   end: "moved and warm",
   bibleInterjection: "proud to know better",
   bibleReply: "surprised and appreciative",

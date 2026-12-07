@@ -9,13 +9,14 @@ import { seededRng } from "../../server/engine/util.ts";
 import { ClaudeNarrator } from "../../server/narrator/claude.ts";
 import { loadDrafts, normalize, OfflineNarrator } from "../../server/narrator/offline.ts";
 import { SYSTEM } from "../../server/narrator/prompts.ts";
+import { History } from "../../server/history.ts";
 
 const ctx: StoryContext = {
   players: [
     { id: "p1", name: "Oma", role: "Maria", trait: { name: "Genießer", good: "isst gern", bad: "hat immer Hunger" } },
     { id: "p2", name: "Opa", role: "Josef" },
   ],
-  memories: [], notes: "", log: ["Oma packte eine Decke ein."], keptMishears: [], steerBack: false,
+  memories: [], notes: "", log: ["Oma packte eine Decke ein."], keptMishears: [], steerBack: false, avoid: [],
 };
 
 describe("prepared texts", () => {
@@ -47,12 +48,28 @@ describe("prepared texts", () => {
 
 describe("offline narrator", () => {
   const n = new OfflineNarrator(seededRng(4));
-  test("a planned mishear always changes the sentence", async () => {
+  test("a planned mishear always changes the sentence, and the answer is about what was heard", async () => {
     for (const said of ["Wir brauchen ein Zimmer.", "Okay", ""]) {
-      const r = await n.speech({ stationId: "inn", character: "Wirt", situation: "", speakerId: "p1", said, mishear: true }, ctx);
+      const r = await n.speech({ stationId: "inn", character: "Wirt", role: "innkeeper", situation: "", speakerId: "p1", said, mishear: true }, ctx);
       expect(r.heard).not.toBe(said);
-      expect(r.replyKept).toContain(r.heard);
+      expect(r.reply).toContain(r.heard.replace(/[.!?…]+$/, ""));
     }
+  });
+  test("without a mishear the answer never repeats what was said", async () => {
+    const said = "Gibt es hier noch irgendwo ein Bett?";
+    const r = await n.speech({ stationId: "inn", character: "Wirt", role: "innkeeper", situation: "", speakerId: "p1", said, mishear: false }, ctx);
+    expect(r.heard).toBe(said);
+    expect(r.reply).not.toContain(said);
+    const prepared = await n.speech({ stationId: "inn", character: "Wirt", role: "innkeeper", situation: "", speakerId: "p1", said, mishear: false, preparedReply: "Leider nein." }, ctx);
+    expect(prepared.reply).toBe("Leider nein.");
+  });
+  test("the same evening's stations are planned once, and the next evening gets other variants", async () => {
+    const history = new History();
+    const a = new OfflineNarrator(seededRng(1), history);
+    const plan = await a.plan(ctx);
+    for (const id of STATION_IDS) expect((await a.station(id, ctx)).intro).toBe((plan[id] as { intro: string }).intro);
+    const b = new OfflineNarrator(seededRng(1), history);
+    for (const id of STATION_IDS) expect((await b.station(id, ctx)).intro, id).not.toBe((plan[id] as { intro: string }).intro);
   });
   test("blessings are personal", async () => {
     const w = await n.wish("p1", "Ich schenke dir Plätzchen.", ctx);
@@ -89,7 +106,7 @@ const fast = { speech: 50, wish: 50, station: 50, prefetch: 200, prefetchWait: 1
 
 describe("claude narrator", () => {
   test("sends a cached system prompt, server-side fallbacks and structured output", async () => {
-    const { client, calls } = fakeClient(() => ({ misheard: "Habt ihr ein Zimmermann?", reply_kept: "Ein Zimmermann? Den habe ich!", reply_repaired: "Kein Zimmer mehr." }));
+    const { client, calls } = fakeClient(() => ({ misheard: "Habt ihr ein Zimmermann?", reply: "Ein Zimmermann? Den habe ich!", mood: "verwirrt" }));
     const n = new ClaudeNarrator({ rng: seededRng(1), client, deadlines: fast });
     const r = await n.speech({ stationId: "inn", character: "Wirt", situation: "voll", speakerId: "p1", said: "Habt ihr ein Zimmer?", mishear: true }, ctx);
     expect(r.heard).toBe("Habt ihr ein Zimmermann?");
@@ -122,12 +139,12 @@ describe("claude narrator", () => {
   test("moods: Claude writes how each line is spoken, and the station schema asks for them", async () => {
     const { client, calls } = fakeClient((body) => !String(body.messages[0].content).includes("Situation:")
       ? { ...structuredClone(FALLBACK.star[0]), moods: [{ field: "intro", mood: "geheimnisvoll, leise" }] }
-      : { misheard: "Habt ihr ein Zimmermann?", reply_kept: "Ein Zimmermann? Den habe ich!", mood_kept: "verwirrt, aber hilfsbereit.", reply_repaired: "Kein Zimmer mehr.", mood_repaired: "bedauernd" });
+      : { misheard: "Habt ihr ein Zimmermann?", reply: "Ein Zimmermann? Den habe ich!", mood: "verwirrt, aber hilfsbereit." });
     const n = new ClaudeNarrator({ rng: seededRng(1), client, deadlines: fast });
     const r = await n.speech({ stationId: "inn", character: "Wirt", situation: "voll", speakerId: "p1", said: "Habt ihr ein Zimmer?", mishear: true }, ctx);
-    expect(r.moodKept).toBe("verwirrt, aber hilfsbereit");
-    expect(r.moodRepaired).toBe("bedauernd");
-    expect(String(calls[0].body.messages[0].content)).toContain("mood_kept");
+    expect(r.reply).toBe("Ein Zimmermann? Den habe ich!");
+    expect(r.mood).toBe("verwirrt, aber hilfsbereit");
+    expect(String(calls[0].body.messages[0].content)).toContain('"mood"');
     const st = (await n.station("star", ctx)) as Record<string, unknown>;
     expect(st.moods).toEqual([{ field: "intro", mood: "geheimnisvoll, leise" }]);
     expect(JSON.stringify(calls[1].body.output_config.format)).toContain("moods");
@@ -135,11 +152,11 @@ describe("claude narrator", () => {
 
   test("a mishear is guaranteed even if Claude repeats the sentence", async () => {
     const said = "Wir folgen dem Stern.";
-    const { client } = fakeClient(() => ({ misheard: `„${said}“`, reply_kept: "x", reply_repaired: "Ah, dem Stern!" }));
+    const { client } = fakeClient(() => ({ misheard: `„${said}“`, reply: "Ah, dem Stern!", mood: "x" }));
     const n = new ClaudeNarrator({ rng: seededRng(2), client, deadlines: fast });
-    const r = await n.speech({ stationId: "star", character: "Herodes", situation: "", speakerId: "p1", said, mishear: true }, ctx);
+    const r = await n.speech({ stationId: "star", character: "Herodes", role: "herod", situation: "", speakerId: "p1", said, mishear: true }, ctx);
     expect(r.heard).not.toBe(said);
-    expect(r.replyRepaired).toBe("Ah, dem Stern!");
+    expect(r.reply).toContain(r.heard.replace(/[.!?…]+$/, ""));
   });
 
   test("a prefetched station is used instead of a second call", async () => {

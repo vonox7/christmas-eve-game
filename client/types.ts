@@ -37,4 +37,11 @@ export interface ClientState {
   voice: boolean;
   address: string;
   error: string;
+  /** Whether undo has a step to go back to. */
+  canUndo: boolean;
+  /** Tiny line for whoever runs the laptop. */
+  status: {
+    step: number; phase: string; current: string; saved: string; narrator: string;
+    voice: { engine: string; queued: number; warming: number; running: number; rendered: number; hits: number; fallbacks: number; failed: number; waitingForLimit: number };
+  };
 }

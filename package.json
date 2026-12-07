@@ -10,6 +10,7 @@
     "playthrough": "bun run scripts/claude-playthrough.ts",
     "demo": "bun run scripts/record-demo.ts",
     "check-keys": "bun run scripts/check-keys.ts",
+    "prerender": "bun run scripts/prerender.ts",
     "test": "bun test",
     "check": "tsc -p . && bun test"
   },

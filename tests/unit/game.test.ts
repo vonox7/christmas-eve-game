@@ -207,3 +207,134 @@ describe("sing-along", () => {
     g.continueSong("stale-id"); // a late tap from a phone does nothing
   });
 });
+
+describe("challenges", () => {
+  test("a missed challenge is tried again, and the third try always counts", async () => {
+    const g = lobby(2);
+    const tries: number[] = [];
+    const run = g.challenge("candles", (attempt) => { tries.push(attempt); return { control: "sync", prompt: "?", assignees: g.allIds(), timeoutMs: 20 }; }, () => false);
+    const v = await run;
+    expect(tries).toEqual([1, 2, 3]);
+    expect(v.result?.success).toBe(false);
+    expect(v.result?.rescued).toBe(true);
+    expect(g.log.at(-1)).toContain("himmlischer Hilfe");
+  });
+  test("taps together pass, taps far apart do not", async () => {
+    const g = lobby(2);
+    const [a, b] = g.allIds();
+    const { view, done } = await startTask(g, { control: "sync", prompt: "?", windowMs: 3000 });
+    g.answer(a, view.id, 1);
+    g.answer(b, view.id, 1);
+    const r = await done;
+    const t = Object.values(r.result!.values!).map(Number);
+    expect(Math.max(...t) - Math.min(...t)).toBeLessThan(3000);
+  });
+  test("star path: only the player whose turn it is may tap, a wrong turn ends the try", async () => {
+    const g = lobby(3);
+    const [a, b, c] = g.allIds();
+    const { view, done } = await startTask(g, { control: "route", prompt: "?", options: ["←", "↑", "→"], route: [0, 2, 1], turns: [b, c, a] });
+    g.answer(a, view.id, 0); // not a's turn
+    expect(view.entries).toEqual([]);
+    g.answer(b, view.id, 0);
+    g.answer(c, view.id, 0); // wrong: should be 2
+    const r = await done;
+    expect(r.entries).toEqual([0, 0]);
+  });
+  test("shared beat goal: fast tappers make up for slow ones", async () => {
+    const g = lobby(2);
+    const [a] = g.allIds();
+    const { view, done } = await startTask(g, { control: "beat", prompt: "?", taps: 3, limitMs: 60000 });
+    for (let i = 0; i < 6; i++) g.answer(a, view.id, 1);
+    await done;
+    expect(view.progress[a]).toBe(6);
+  });
+  test("lost sheep hints: the first try leaves two places open, later tries only one", async () => {
+    const { sheepClues } = await import("../../server/content/challenges.ts");
+    const places = ["Hinter dem Busch", "Am Brunnen", "Unter dem Olivenbaum", "Hinter dem Felsen", "Beim Lagerfeuer", "Im Heuhaufen"];
+    for (const n of [2, 3, 7]) {
+      const ids = Array.from({ length: n }, (_, i) => `p${i}`);
+      const first = sheepClues(places, 2, ids, 1, [0, 1, 2, 3, 4, 5]);
+      const later = sheepClues(places, 2, ids, 2, [0, 1, 2, 3, 4, 5]);
+      for (const id of ids) expect(first[id].length).toBeGreaterThan(0);
+      expect(new Set(Object.values(first).flat()).size).toBe(4);
+      expect(new Set(Object.values(later).flat()).size).toBe(5);
+      expect(Object.values(later).flat().join(" ")).not.toContain("olivenbaum");
+    }
+  });
+});
+
+describe("speaking: the microphone waits for the button", () => {
+  test("only the speaker (or the TV) opens the microphone", async () => {
+    const g = lobby(2);
+    const [a, b] = g.allIds();
+    const said = g.listen(a, "Sag was", ["Hallo"], "Wirt");
+    await Bun.sleep(0);
+    const c = g.current;
+    if (c.kind !== "listen") throw new Error("no listen");
+    expect(c.mic).toBe(false);
+    g.mic(c.id, true, b);
+    expect(c.mic).toBe(false);
+    g.mic(c.id, true, a);
+    expect(c.mic).toBe(true);
+    g.heard(c.id, "Guten Abend");
+    expect(await said).toBe("Guten Abend");
+  });
+});
+
+describe("pause, save, undo", () => {
+  test("time stands still while paused, and inputs wait", async () => {
+    const g = lobby(2);
+    const [a, b] = g.allIds();
+    g.setPaused(true);
+    const { view, done } = await startTask(g, { control: "tap", prompt: "?", timeoutMs: 30 });
+    await Bun.sleep(20); // the timeout (30 game ms × 0.001) would long be over
+    g.answer(a, view.id, 1);
+    expect(view.done).toEqual([]);
+    g.setPaused(false);
+    g.answer(a, view.id, 1);
+    g.answer(b, view.id, 1);
+    expect((await done).done).toEqual([a, b]);
+  });
+
+  test("a saved game replays to the same point, and undo asks the last question again", async () => {
+    const { simulate } = await import("../helpers.ts");
+    const { Bots } = await import("../../server/engine/bots.ts");
+    const done = await simulate({ players: 3, seed: 4 });
+    const snap = done.snapshot();
+    expect(snap.journal.length).toBeGreaterThan(50);
+
+    // Restore the finished game: it replays without waiting and ends identically.
+    const replay = new Game({ narrator: new OfflineNarrator(seededRng(99)), clock: makeClock(1), rng: seededRng(1), snapshot: structuredClone(snap) });
+    const started = Date.now();
+    await replay.run();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(replay.phase).toBe("end");
+    expect(replay.log).toEqual(done.log);
+    expect(replay.keptMishears).toEqual(done.keptMishears);
+    expect(replay.players.map((p) => p.item)).toEqual(done.players.map((p) => p.item));
+    expect(replay.keepsake).toEqual(done.keepsake);
+
+    // Undo: cut at the last answered step; the game continues live exactly there.
+    const at = Game.undoIndex(snap.journal);
+    expect(["task", "listen", "song"]).toContain(snap.journal[at].k);
+    const cut = { ...structuredClone(snap), journal: snap.journal.slice(0, at) };
+    let bots: InstanceType<typeof Bots> | undefined;
+    const again = new Game({ narrator: new OfflineNarrator(seededRng(5)), clock: makeClock(0.0005), rng: seededRng(1), snapshot: cut, onChange: () => bots?.react() });
+    bots = new Bots(again, { rng: seededRng(8), speakForEveryone: true, autoSong: true });
+    const kinds: string[] = [];
+    const watch = setInterval(() => kinds.push(again.current.kind), 0);
+    await again.run();
+    clearInterval(watch);
+    expect(again.phase).toBe("end");
+    expect(again.log.slice(0, 5)).toEqual(done.log.slice(0, 5));
+  });
+
+  test("a stopped game object never continues", async () => {
+    const g = lobby(2);
+    const t = g.task({ control: "tap", prompt: "?", assignees: g.allIds(), timeoutMs: 10 });
+    await Bun.sleep(0);
+    g.dispose();
+    const r = await Promise.race([t.then(() => "went on"), Bun.sleep(60).then(() => "stopped")]);
+    expect(r).toBe("stopped");
+  });
+});

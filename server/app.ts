@@ -1,17 +1,19 @@
 // HTTP + WebSocket wiring around the engine. Exported as a factory so tests can start a real
 // server on a random port and drive it with WebSocket clients.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import { roleById, traitById } from "./content/cast.ts";
 import { STATION_IDS, STATION_TITLES } from "./content/scripts.ts";
 import { Bots } from "./engine/bots.ts";
-import { Game, type FamilyConfig } from "./engine/game.ts";
-import type { Narrator } from "./engine/types.ts";
+import { fixedLines, Game, scriptLines, type FamilyConfig, type Snapshot } from "./engine/game.ts";
+import { hasPlaceholder, render } from "./engine/template.ts";
+import type { Narrator, SpokenLine } from "./engine/types.ts";
+import { History, textKey } from "./history.ts";
 import { makeClock, seededRng } from "./engine/util.ts";
 import { ClaudeNarrator } from "./narrator/claude.ts";
-import { OfflineNarrator } from "./narrator/offline.ts";
+import { OfflineNarrator, preparedScripts } from "./narrator/offline.ts";
 import { storyPage, type StoryData } from "./story-page.ts";
 import { castFor, SAMPLES, Voice } from "./voice.ts";
 import type { Voice as VoiceKind } from "./engine/types.ts";
@@ -38,7 +40,17 @@ export interface AppOptions {
   dev?: boolean;
   /** Text-to-speech renderer (tests inject one with a fake API). */
   voice?: Voice;
+  /**
+   * Folder for the saved game and the joke history (state/). Without it nothing is saved
+   * (tests, demo). With it, a restarted server continues where the game stopped, paused.
+   */
+  stateDir?: string;
+  /** Render the voices of all prepared lines in the background at start (default: with stateDir). */
+  warmVoices?: boolean;
 }
+
+/** What is saved to state/game.json after every step. */
+interface SaveFile { v: 1; seed: number; tokens: [string, string][]; game: Snapshot; savedAt: string }
 
 const KINDS: VoiceKind[] = ["narrator", "gabriel", "character", "player"];
 
@@ -55,6 +67,20 @@ export function loadConfig(): FamilyConfig {
   };
 }
 
+/**
+ * Lines likely in any evening: the fixed texts and every prepared station, the variant the next
+ * evening will most likely get first. Rendered in the background once; they stay in cache/voices/.
+ */
+export function likelyLines(history: History): SpokenLine[] {
+  const lines: SpokenLine[] = [...fixedLines()];
+  for (const id of STATION_IDS) {
+    const used = history.list(`station:${id}`);
+    const scripts = preparedScripts(id).sort((a, b) => used.indexOf(textKey(a.intro)) - used.indexOf(textKey(b.intro)));
+    for (const sc of scripts) lines.push(...scriptLines(sc as Record<string, unknown>));
+  }
+  return lines.map((l) => ({ ...l, text: render(l.text, []) })).filter((l) => !hasPlaceholder(l.text));
+}
+
 export function lanAddress(): string {
   for (const list of Object.values(networkInterfaces())) {
     for (const i of list ?? []) if (i.family === "IPv4" && !i.internal) return i.address;
@@ -65,12 +91,15 @@ export function lanAddress(): string {
 export function createApp(o: AppOptions = {}) {
   const config = o.config ?? loadConfig();
   const voice = o.voice ?? new Voice();
+  const history = new History(o.stateDir && join(o.stateDir, "history.json"));
+  const saveFile = o.stateDir && join(o.stateDir, "game.json");
+  let savedAt = "";
   const sockets = new Set<ServerWebSocket<Client>>();
   const tokens = new Map<string, string>(); // token -> playerId
   let seed = o.seed ?? Date.now() % 100000;
-  let game: Game;
+  let game = undefined as unknown as Game;
   let bots: Bots | undefined;
-  let narrator: Narrator;
+  let narrator = undefined as unknown as Narrator;
   let running: Promise<void> | undefined;
   let lastError = "";
   /** The task that just ended stays visible while Gabriel comments on its result. */
@@ -78,14 +107,21 @@ export function createApp(o: AppOptions = {}) {
 
   const tvCount = () => [...sockets].filter((s) => s.data.kind === "tv").length;
 
-  function newGame() {
-    seed++;
-    narrator = o.narrator === "offline" ? new OfflineNarrator(seededRng(seed * 7)) : new ClaudeNarrator({ rng: seededRng(seed * 7) });
+  /** A fresh game, or (with a snapshot) a saved one rebuilt: after a restart or an undo. */
+  function newGame(snapshot?: Snapshot) {
+    game?.dispose();
+    if (!snapshot) {
+      seed++;
+      narrator = o.narrator === "offline" ? new OfflineNarrator(seededRng(seed * 7), history) : new ClaudeNarrator({ rng: seededRng(seed * 7), history });
+    }
+    narrator ??= o.narrator === "offline" ? new OfflineNarrator(seededRng(seed * 7), history) : new ClaudeNarrator({ rng: seededRng(seed * 7), history });
     game = new Game({
       narrator,
       clock: makeClock(o.scale ?? 1),
       rng: seededRng(seed),
       config,
+      history,
+      snapshot,
       tvConnected: () => !o.fakeTv && tvCount() > 0,
       onChange: (g) => {
         const c = g.current;
@@ -93,19 +129,78 @@ export function createApp(o: AppOptions = {}) {
         else if (c.kind !== "say" && c.kind !== "thinking") lastTask = undefined;
         bots?.react();
         schedule();
+        // Lobby and card choices are saved as they happen; the story after every step.
+        if (g.phase === "lobby" || g.phase === "traits") saveSoon();
         // The last card may be picked by a bot, so check for the start on every change.
         if (g.phase === "traits") queueMicrotask(maybeRun);
       },
+      onStep: () => save(),
       onLog: (l) => !o.quiet && console.log(`  · ${l}`),
       onUpcoming: (lines) => voice.ahead(lines),
     });
     bots = new Bots(game, { rng: seededRng(seed * 3), speakForEveryone: o.fakeTv, autoSong: o.fakeTv, bibleRate: 0.05 });
-    tokens.clear();
     running = undefined;
     lastError = "";
     lastTask = undefined;
-    for (let i = 0; i < (o.bots ?? 0); i++) game.addPlayer(`Testspieler ${i + 1}`, { bot: true });
+    if (!snapshot) {
+      tokens.clear();
+      for (let i = 0; i < (o.bots ?? 0); i++) game.addPlayer(`Testspieler ${i + 1}`, { bot: true });
+      save();
+    }
     schedule();
+  }
+
+  // ---------------------------------------------------------------- saving, resuming, undo
+
+  function save() {
+    if (!saveFile) return;
+    const data: SaveFile = { v: 1, seed, tokens: [...tokens], game: game.snapshot(), savedAt: new Date().toISOString() };
+    mkdirSync(o.stateDir!, { recursive: true });
+    writeFileSync(`${saveFile}.tmp`, JSON.stringify(data));
+    renameSync(`${saveFile}.tmp`, saveFile);
+    savedAt = data.savedAt;
+  }
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 300);
+  }
+
+  /** Continues a saved game after a server restart. Paused, so everyone can get ready first. */
+  function resume(): boolean {
+    if (!saveFile || !existsSync(saveFile)) return false;
+    try {
+      const data = JSON.parse(readFileSync(saveFile, "utf8")) as SaveFile;
+      if (data.v !== 1 || !data.game?.players?.length) return false;
+      seed = data.seed;
+      for (const [t, id] of data.tokens) tokens.set(t, id);
+      newGame(data.game);
+      if (data.game.phase === "story") game.paused = true;
+      if (!o.quiet) console.log(`  Saved game found (${data.game.players.length} players, ${data.game.journal.length} steps, ${data.savedAt}). It continues paused: press Space on the TV.\n`);
+      maybeRun();
+      return true;
+    } catch (e) {
+      console.warn(`  Saved game could not be loaded, starting fresh: ${e instanceof Error ? e.message : e}`);
+      return false;
+    }
+  }
+
+  /** Back to the last moment someone answered: that question is asked again. */
+  function undo() {
+    if (game.phase !== "story" && game.phase !== "end") return;
+    const snap = game.snapshot();
+    const at = Game.undoIndex(snap.journal);
+    if (at < 0) return;
+    if (!o.quiet) console.log(`  ↶ undo: back to step ${at + 1} (${snap.journal[at].k})`);
+    snap.journal = snap.journal.slice(0, at);
+    snap.phase = "story";
+    const wasPaused = game.paused;
+    newGame(snap);
+    // Whoever paused to go back gets time to get ready again.
+    if (wasPaused) game.paused = true;
+    save();
+    maybeRun();
   }
 
   let queued = false;
@@ -138,12 +233,17 @@ export function createApp(o: AppOptions = {}) {
       roles: game.rolesOnOffer().map((r) => ({ ...r, takenBy: game.players.find((p) => p.roleId === r.id)?.id ?? null })),
       familyNames: config.players.filter((p) => !taken.has(p.name)).map((p) => p.name),
       canStart: startProblem(),
-      bibleLeft: game.bibleLeft,
+      bibleLeft: game.bibleAvailable,
+      canUndo: game.canUndo,
       keepsake: game.keepsake ?? null,
       narrator: narrator.name,
       voice: voice.enabled,
       address: `http://${lanAddress()}:${server.port}`,
       error: lastError,
+      status: {
+        step: game.steps, phase: game.phase, current: game.current.kind, saved: savedAt ? savedAt.slice(11, 19) : "",
+        narrator: narrator.name, voice: voice.status(),
+      },
     };
   }
 
@@ -246,6 +346,7 @@ export function createApp(o: AppOptions = {}) {
         case "answer": if (me.playerId) game.answer(me.playerId, String(m.stepId), m.value); break;
         case "suggest": if (me.playerId) game.suggest(me.playerId, String(m.stepId), String(m.text)); break;
         case "bible": if (me.playerId) game.bible(me.playerId); break;
+        case "mic": game.mic(String(m.stepId), !!m.on, me.kind === "tv" ? undefined : me.playerId ?? "-"); break;
         case "continue": game.continueSong(String(m.stepId)); break;
         case "verse-back": game.previousVerse(String(m.stepId)); break;
         case "song-end": game.endSong(String(m.stepId)); break;
@@ -254,7 +355,9 @@ export function createApp(o: AppOptions = {}) {
         case "partial": game.partial(String(m.stepId), String(m.text ?? "")); break;
         case "heard": game.heard(String(m.stepId), String(m.text ?? "")); break;
         case "start": if (me.kind === "tv") start(); break;
-        case "pause": if (me.kind === "tv") game.setPaused(!game.paused); break;
+        // Pause and undo also work from any phone that is part of the game (small menu).
+        case "pause": if (me.kind === "tv" || me.playerId) game.setPaused(typeof m.on === "boolean" ? m.on : !game.paused); break;
+        case "undo": if (me.kind === "tv" || me.playerId) undo(); break;
         case "skip": if (me.kind === "tv") game.skip(); break;
         case "reset": if (me.kind === "tv") newGame(); break;
       }
@@ -321,13 +424,21 @@ export function createApp(o: AppOptions = {}) {
     },
   });
 
-  newGame();
+  if (!resume()) newGame();
+  if (o.warmVoices ?? !!o.stateDir) voice.warm(likelyLines(history));
+  // The status line shows the voice renderer's progress, which changes without game changes.
+  let lastStatus = "";
+  const statusTimer = setInterval(() => {
+    const s = JSON.stringify(voice.status());
+    if (s !== lastStatus) { lastStatus = s; schedule(); }
+  }, 2000);
   return {
     server,
     get game() { return game; },
     get narrator() { return narrator; },
     get running() { return running; },
     voice,
-    stop: () => server.stop(true),
+    undo,
+    stop: () => { clearInterval(statusTimer); game.dispose(); server.stop(true); },
   };
 }

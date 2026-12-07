@@ -65,6 +65,19 @@ export class Bots {
     const stepKey = (who: string) => `${c.id}:${who}`;
 
     if (c.kind === "task") {
+      if (c.control === "route") {
+        // Whoever's turn it is enters the next direction, usually the right one.
+        const entries = c.entries ?? [];
+        const turns = c.turns ?? c.assignees;
+        const who = turns[entries.length % turns.length];
+        const key = stepKey(`route:${entries.length}`);
+        if (!c.result && this.isBot(who) && !this.handled.has(key) && entries.length < (c.route?.length ?? 0)) {
+          this.handled.add(key);
+          const right = c.route![entries.length];
+          this.delay().then(() => g.answer(who, c.id, this.o.rng() < 0.85 ? right : Math.floor(this.o.rng() * (c.options?.length ?? 3))));
+        }
+        return;
+      }
       for (const id of c.assignees) {
         if (!this.isBot(id) || c.done.includes(id)) continue;
         if (c.control === "pass") {
@@ -79,8 +92,12 @@ export class Bots {
         this.handled.add(stepKey(id));
         this.delay().then(async () => {
           switch (c.control) {
-            case "vote": case "find": case "pack":
+            case "vote": case "pack":
               g.answer(id, c.id, Math.floor(this.o.rng() * (c.options?.length ?? 1)));
+              break;
+            case "find": case "secret":
+              // Bots listen to each other's hints: mostly right.
+              g.answer(id, c.id, c.answer !== undefined && this.o.rng() < 0.7 ? c.answer : Math.floor(this.o.rng() * (c.options?.length ?? 1)));
               break;
             case "guess": {
               const min = c.min ?? 1, max = c.max ?? 50;

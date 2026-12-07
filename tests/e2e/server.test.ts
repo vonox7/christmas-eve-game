@@ -95,7 +95,7 @@ const fakeGemini = (async () => {
 }) as unknown as typeof fetch;
 
 describe("server end to end", () => {
-  const voice = new Voice({ engine: "gemini", apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
+  const voice = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
   const app = createApp({
     port: 0, narrator: "offline", scale: 0.002, bots: 2, seed: 42, saveStories: false, quiet: true, voice,
     config: { players: [{ name: "Oma" }, { name: "Opa" }], memories: ["Der Baum fiel 1998 um."], notes: "" },
@@ -191,5 +191,49 @@ describe("server end to end", () => {
     tv.send({ t: "reset" });
     await until(() => tv.state!.phase === "lobby" && tv.state!.players.length === 2);
     for (const c of [tv, opa, oma2]) c.close();
+  }, 90000);
+});
+
+describe("saved game", () => {
+  test("a restarted server continues where it stopped (paused), and undo goes back", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "state-"));
+    const opts = { port: 0, narrator: "offline" as const, scale: 0.002, bots: 3, fakeTv: true, seed: 5, saveStories: false, quiet: true, voice: new Voice({ engine: "off" }), stateDir, config: { players: [], memories: [], notes: "" } };
+    const first = createApp(opts);
+    const tv = new Client(`ws://localhost:${first.server.port}/ws`, "tv");
+    await tv.open();
+    await until(() => !!tv.state);
+    tv.send({ t: "start" });
+    await until(() => (tv.state?.station?.index ?? -1) >= 2, 60000);
+    const names = tv.state!.players.map((p) => p.name);
+    const steps = first.game.steps;
+    tv.close();
+    first.stop();
+
+    // "Server restart": same state folder.
+    const second = createApp(opts);
+    const tv2 = new Client(`ws://localhost:${second.server.port}/ws`, "tv");
+    await tv2.open();
+    await until(() => tv2.state?.phase === "story");
+    expect(tv2.state!.paused).toBe(true);
+    expect(tv2.state!.players.map((p) => p.name)).toEqual(names);
+    await Bun.sleep(30);
+    expect(second.game.steps).toBeGreaterThanOrEqual(steps);
+    expect(second.game.steps).toBeLessThanOrEqual(steps + 1);
+
+    // Undo goes back to the last answered moment; then play on to the end.
+    tv2.send({ t: "pause" });
+    await until(() => second.game.steps > steps + 5, 60000);
+    tv2.send({ t: "pause", on: true });
+    await until(() => tv2.state?.paused === true);
+    const before = second.game.steps;
+    tv2.send({ t: "undo" });
+    await until(() => second.game.steps < before);
+    await Bun.sleep(50);
+    expect(second.game.paused).toBe(true);
+    tv2.send({ t: "pause", on: false });
+    await until(() => tv2.state?.phase === "end" && tv2.state.current.kind === "end", 60000);
+    expect(second.game.stats.errors).toEqual([]);
+    tv2.close();
+    second.stop();
   }, 90000);
 });

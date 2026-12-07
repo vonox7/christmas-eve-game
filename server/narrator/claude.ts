@@ -8,6 +8,7 @@ import { z } from "zod";
 import { FALLBACK, SCHEMAS, type StationId, type StationScript } from "../content/scripts.ts";
 import type { Keepsake, Narrator, SpeechRequest, SpeechResult, StoryContext, WishResult } from "../engine/types.ts";
 import { pick, type Rng } from "../engine/util.ts";
+import type { History } from "../history.ts";
 import { loadDrafts, normalize, OfflineNarrator } from "./offline.ts";
 import { keepsakePrompt, speechPrompt, stationPrompt, SYSTEM, wishPrompt } from "./prompts.ts";
 
@@ -28,6 +29,8 @@ export interface ClaudeOptions {
   /** Effort for background drafting. */
   draftEffort?: Effort;
   client?: Anthropic;
+  /** Used jokes across evenings (shared with the offline fallback). */
+  history?: History;
   /** Deadlines in ms (tests shorten them). */
   deadlines?: Partial<typeof DEADLINES>;
 }
@@ -45,7 +48,7 @@ export const DEADLINES = {
   keepsake: 240000,
 };
 
-const SpeechSchema = z.object({ misheard: z.string(), reply_kept: z.string(), mood_kept: z.string(), reply_repaired: z.string(), mood_repaired: z.string() });
+const SpeechSchema = z.object({ misheard: z.string(), reply: z.string(), mood: z.string() });
 const WishSchema = z.object({ reply: z.string(), mood: z.string(), blessing: z.string() });
 /** How each spoken line of a station should sound; see MOOD_RULE in prompts.ts. */
 const Moods = z.array(z.object({ field: z.string(), mood: z.string() }));
@@ -70,7 +73,7 @@ export class ClaudeNarrator implements Narrator {
 
   constructor(private o: ClaudeOptions) {
     this.client = o.client ?? new Anthropic();
-    this.offline = new OfflineNarrator(o.rng);
+    this.offline = new OfflineNarrator(o.rng, o.history);
     this.model = o.model ?? process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
     this.liveEffort = o.liveEffort ?? (process.env.CLAUDE_LIVE_EFFORT as Effort) ?? "low";
     this.draftEffort = o.draftEffort ?? (process.env.CLAUDE_DRAFT_EFFORT as Effort) ?? "medium";
@@ -139,12 +142,9 @@ export class ClaudeNarrator implements Narrator {
     const r = await this.ask("speech", SpeechSchema, speechPrompt({ ctx, speaker, character: req.character, situation: req.situation, said: req.said, mishear: req.mishear }), this.liveEffort, this.deadlines.speech, 4000);
     if (!r) return this.offline.speech(req, ctx);
     const heard = req.mishear ? unquote(r.misheard) : req.said;
-    if (req.mishear && heard.toLowerCase() === req.said.trim().toLowerCase()) {
-      // Claude did not change anything: fall back to a guaranteed mishear but keep its replies.
-      const off = await this.offline.speech(req, ctx);
-      return { heard: off.heard, replyKept: off.replyKept, replyRepaired: unquote(r.reply_repaired), moodRepaired: mood(r.mood_repaired) };
-    }
-    return { heard, replyKept: unquote(r.reply_kept), replyRepaired: unquote(r.reply_repaired), moodKept: mood(r.mood_kept), moodRepaired: mood(r.mood_repaired) };
+    // Claude did not change anything: use a guaranteed offline mishear and its answer.
+    if (req.mishear && heard.toLowerCase() === req.said.trim().toLowerCase()) return this.offline.speech(req, ctx);
+    return { heard, reply: unquote(r.reply), mood: mood(r.mood) };
   }
 
   async wish(playerId: string, said: string, ctx: StoryContext): Promise<WishResult> {

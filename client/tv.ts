@@ -11,10 +11,11 @@ import { MOODS } from "../server/content/moods.ts";
 import { DEMO, runDemo } from "./demo.ts";
 import { connect, esc, medallion, type Connection, ROLE_COLORS } from "./net.ts";
 import { donkeyIcon, hideouts, sheepFlock } from "./scene.ts";
+import { ARROWS } from "../server/content/challenges.ts";
 import type { ClientPlayer, ClientState, Current, TaskView } from "./types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
-const stage = $("#stage"), strip = $("#strip"), chapter = $("#chapter"), overlay = $("#overlay-scene");
+const stage = $("#stage"), strip = $("#strip"), chapter = $("#chapter"), overlay = $("#overlay-scene"), statusLine = $("#status");
 const diorama = new Diorama($("#box"));
 
 let S: ClientState | null = null;
@@ -54,6 +55,7 @@ function onState(s: ClientState) {
   tts.pause(s.paused);
   renderStrip(s);
   renderStage(s);
+  renderStatus(s);
   if (s.error) showError(s.error);
   if (!DEMO) runEffects(s.current);
 }
@@ -65,6 +67,17 @@ function sceneId(): string {
 }
 
 const stepId = (c: Current) => ("id" in c ? c.id : c.kind);
+
+// ------------------------------------------------------------------ status line (for the operator only)
+function renderStatus(s: ClientState) {
+  const v = s.status?.voice;
+  if (!v) return;
+  const voice = v.engine === "off" ? "voice off"
+    : `voice ${v.engine}: ${v.queued} queued${v.warming ? `, ${v.warming} warm-up` : ""}${v.running ? `, ${v.running} rendering` : ""}, ${v.rendered} made, ${v.hits} cached${v.fallbacks ? `, ${v.fallbacks} Mac fallback` : ""}${v.failed ? `, ${v.failed} failed` : ""}${v.waitingForLimit ? `, rate limit ${v.waitingForLimit}s` : ""}`;
+  const c = s.current;
+  const what = c.kind === "task" ? `task ${c.control}${c.attempt ? ` try ${c.attempt}` : ""}` : c.kind === "listen" ? `listen${c.mic ? " (mic on)" : ""}` : c.kind;
+  statusLine.textContent = [`step ${s.status.step}`, what, s.paused ? "PAUSED" : "", s.status.saved ? `saved ${s.status.saved}` : "", s.canUndo ? "U = undo" : "", `narrator ${s.status.narrator}`, voice].filter(Boolean).join(" · ");
+}
 
 // ------------------------------------------------------------------ player strip
 function renderStrip(s: ClientState) {
@@ -111,7 +124,7 @@ function renderStage(s: ClientState) {
   const key = stepId(c);
   diorama.setDim(c.kind === "title" || c.kind === "thinking" || c.kind === "lobby" ? 1 : 0.8);
   const t = c.kind === "task" ? c : c.kind === "say" || c.kind === "thinking" ? s.lastTask : null;
-  if (t?.control === "guess" && t.sheep) setOverlay(`sheep${t.id}`, sheepFlock(t.sheep));
+  if (t?.control === "guess" && t.sheep) setOverlay(`sheep${t.id}`, sheepFlock(t.sheep, !t.result));
   else if (t?.control === "find") setOverlay(`find${t.id}${t.result ? "r" : ""}`, hideouts(t.options ?? [], t.result ? t.answer : undefined));
   else setOverlay("", "");
 
@@ -122,8 +135,12 @@ function renderStage(s: ClientState) {
       return show(key, "title-card", `<div class="num">Station ${c.chapter} von 6</div><h1>${esc(c.title)}</h1><p>${esc(c.subtitle)}</p>`);
     case "say": {
       const recap = s.lastTask ? taskResultHtml(s.lastTask) : "";
-      return show(key, "card caption", `${recap}<div class="tag ${c.voice}">${esc(c.who)}</div><p class="say ${c.voice}">${esc(c.text)}</p>`);
+      // What a player said is shown (never read aloud again), the answer is read.
+      const quote = c.quote ? `<div class="quote"><b>${c.quote.misheard ? "Gabriel hat verstanden" : esc(P[c.quote.speakerId]?.name ?? "")}</b>„${esc(c.quote.text)}“</div>` : "";
+      return show(key, "card caption", `${recap}${quote}<div class="tag ${c.voice}">${esc(c.who)}</div><p class="say ${c.voice}">${esc(c.text)}</p>`);
     }
+    case "memo":
+      return show(key, "card memo", `<p class="prompt">${esc(c.prompt)}</p><div class="arrows">${c.items.map((a, i) => `<span style="animation-delay:${0.5 + i * 0.7}s">${esc(a)}</span>`).join("")}</div>`);
     case "verse":
       return show(key, "card verse", `<p class="say">${esc(c.text)}</p><div class="ref">${esc(c.ref)}</div>`);
     case "thinking": {
@@ -136,9 +153,9 @@ function renderStage(s: ClientState) {
       const partial = livePartial || c.partial;
       return show(key, "card listen", `<h2>${esc(p?.name ?? "")}, du bist dran</h2>
         <p class="prompt">${esc(c.prompt)}</p>
-        <div class="mic ${stopListening ? "" : "off"}">🎙</div>
-        <div class="live">${partial ? `„${esc(partial)}“` : ""}</div>
-        <div class="suggest">Sprich laut zum Laptop · oder tippe am Handy auf einen Vorschlag</div>`);
+        <div class="mic ${c.mic ? "" : "off"}">🎙</div>
+        <div class="live">${c.mic && partial ? `„${esc(partial)}“` : ""}</div>
+        <div class="suggest">${c.mic ? "Ich höre zu. Sprich jetzt laut zum Laptop." : "Wenn du bereit bist: am Handy auf „Jetzt sprechen“ tippen, oder eine Antwort antippen."}</div>`);
     }
     case "mishear":
       return show(key, "card mishear", `<div class="static">· · · RAUSCHEN · · ·</div>
@@ -183,7 +200,31 @@ function renderTask(c: TaskView) {
   const wait = c.result || !missing.length ? "" : `<div class="waiting">Es fehlen noch: ${missing.map(esc).join(", ")}</div>`;
   if (c.done.length > doneCount && c.done.length === c.assignees.length) chime("done");
   doneCount = c.done.length;
+  const tries = c.attempt && c.attempt > 1 ? `<div class="try">Versuch ${c.attempt} von ${c.attempts ?? 3}</div>` : "";
+  const verdict = c.result?.success === true ? `<div class="verdict ok">Geschafft!</div>` : c.result?.success === false ? `<div class="verdict no">${c.result.rescued ? "Mit himmlischer Hilfe!" : "Leider nicht!"}</div>` : "";
   switch (c.control) {
+    case "sync": {
+      const ppl = c.assignees.map((id) => P[id]).filter(Boolean);
+      const body = /kerze/i.test(c.label ?? "")
+        ? `<div class="candles">${ppl.map((p) => `<div class="candle ${c.done.includes(p.id) ? "lit" : ""}"><div class="flame"></div><div class="wax"></div>${esc(p.name)}</div>`).join("")}</div>`
+        : `<div class="row">${ppl.map((p) => medallion(p, c.done.includes(p.id) ? "done big" : "big")).join("")}</div>`;
+      return show(key, "card", `${tries}<p class="prompt">${esc(c.prompt)}</p>${body}${verdict || `<p class="sub">Zählt gemeinsam: eins, zwei, drei, und dann alle gleichzeitig „${esc(c.label ?? "Los")}“!</p>`}`);
+    }
+    case "secret":
+      return show(key, "card", `${tries}<p class="prompt">${esc(P[c.secret?.holder ?? ""]?.name ?? "")} erklärt das Losungswort. Welches ist es?</p><div class="two-cols">${optionsHtml(c)}</div>
+        ${verdict || `<div class="waiting">${c.done.length} von ${c.assignees.length} haben geraten</div>`}`);
+    case "route": {
+      const entries = c.entries ?? [];
+      const turns = c.turns ?? c.assignees;
+      const next = P[turns[entries.length % turns.length]];
+      const boxes = (c.route ?? []).map((r, i) => {
+        const e = entries[i];
+        const cls = e === undefined ? (c.result ? "missing" : "") : e === r ? "ok" : "bad";
+        return `<i class="${cls}">${e !== undefined ? esc(ARROWS[e]) : c.result ? esc(ARROWS[r]) : i + 1}</i>`;
+      }).join("");
+      return show(key, "card", `${tries}<p class="prompt">${esc(c.prompt)}</p><div class="path">${boxes}</div>
+        ${verdict || `<div class="waiting">${next ? `${esc(next.name)} ist dran` : ""}</div>`}`);
+    }
     case "tap": {
       const ppl = c.assignees.map((id) => P[id]).filter(Boolean);
       const body = /kerze/i.test(c.label ?? "")
@@ -197,8 +238,16 @@ function renderTask(c: TaskView) {
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>${optionsHtml(c, true)}${wait}`);
     case "beat": {
       const need = (c.taps ?? 8) * c.assignees.length;
-      const have = c.assignees.reduce((a, id) => a + Math.min(c.progress[id] ?? 0, c.taps ?? 8), 0);
+      const have = c.limitMs
+        ? Math.min(need, Object.values(c.progress).reduce((a, b) => a + b, 0))
+        : c.assignees.reduce((a, id) => a + Math.min(c.progress[id] ?? 0, c.taps ?? 8), 0);
       const pct = 6 + 82 * (have / need);
+      if (c.limitMs) {
+        return show(key, "card", `${tries}<p class="prompt">${esc(c.prompt)}</p>
+          <div class="road"><svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 18 Q25 6 50 12 T100 8" fill="none" stroke="#c9a77a" stroke-width="2.5" stroke-dasharray="3 2"/></svg>
+          <div class="walker" style="left:${pct}%">${donkeyIcon()}</div><div class="goal">⛰</div></div>
+          ${verdict || `<div class="countdown" data-ends="${c.endsAt ?? 0}"></div><div class="waiting">${have} von ${need} Schritten</div>`}`);
+      }
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>
         <div class="road"><svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 18 Q25 6 50 12 T100 8" fill="none" stroke="#c9a77a" stroke-width="2.5" stroke-dasharray="3 2"/></svg>
         <div class="walker" style="left:${pct}%">${donkeyIcon()}</div><div class="goal">⛰</div></div>
@@ -209,7 +258,7 @@ function renderTask(c: TaskView) {
       if (c.sheep) return show(key, "card floating-prompt", `<p class="prompt">${esc(c.prompt)}</p><div class="sub">${c.done.length} von ${c.assignees.length} haben geschätzt</div>`);
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p><div class="answer-big">${c.result?.answer ?? "?"}</div>${c.result ? taskResultHtml(c) : wait}`);
     case "find":
-      return show(key, "card floating-prompt", `<p class="prompt">${esc(c.prompt)}</p><div class="sub">Tippe am Handy die Nummer · ${c.done.length} von ${c.assignees.length}</div>`);
+      return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict || `<div class="sub">${c.clues ? "Jeder hat am Handy einen Hinweis. Lest sie vor! · " : ""}Tippt am Handy die Nummer · ${c.done.length} von ${c.assignees.length}</div>`}`);
   }
 }
 
@@ -251,6 +300,7 @@ function ringHtml(c: TaskView) {
 /** Compact result shown while Gabriel comments on it. */
 function taskResultHtml(t: TaskView): string {
   if (!t.result) return "";
+  if (t.result.success !== undefined) return `<div class="verdict ${t.result.success ? "ok" : "no"}">${t.result.success ? "Geschafft!" : t.result.rescued ? "Mit himmlischer Hilfe!" : "Leider nicht!"}</div>`;
   if (t.control === "vote") return optionsHtml(t);
   if (t.control === "guess" && t.result.answer !== undefined) {
     const vals = t.result.values ?? {};
@@ -272,10 +322,16 @@ function highlight(said: string, heard: string): string {
 
 // ------------------------------------------------------------------ effects: speak, listen, sing
 function runEffects(c: Current) {
-  const id = stepId(c);
+  // A listen step has two phases: waiting for the button, then the open microphone.
+  const id = c.kind === "listen" ? `${c.id}:${c.mic ? "mic" : "wait"}` : stepId(c);
+  if (S?.paused) {
+    // Paused: the microphone closes; speech is paused by tts.pause and resumes where it was.
+    if (stopListening) { stopListening(); stopListening = null; if (c.kind === "listen") effectsFor = ""; }
+    return;
+  }
   if (id === effectsFor) return;
   // Leaving a step: stop what belonged to it.
-  if (stopListening && c.kind !== "listen") { stopListening(); stopListening = null; }
+  if (stopListening && !(c.kind === "listen" && c.mic)) { stopListening(); stopListening = null; }
   if (songAudio && c.kind !== "song") { songAudio.pause(); songAudio = null; }
   if (!unlocked) return; // the click overlay calls us again
   effectsFor = id;
@@ -296,7 +352,7 @@ function runEffects(c: Current) {
       chime("mishear");
       diorama.wobble();
       return void tts.speak(`Gabriel versteht: ${c.heard}`, "gabriel", "Gabriel", MOODS.misheard);
-    case "listen": return startListening(c.id);
+    case "listen": if (c.mic) startListening(c.id); return;
     case "song":
       void songRecording(c.songId).then((a) => { if (effectsFor === id) songAudio = a; else a?.pause(); });
       return;
@@ -306,6 +362,7 @@ function runEffects(c: Current) {
 function startListening(id: string) {
   chime("start");
   let lastSent = 0;
+  let silent = 0;
   const loop = () => {
     stopListening = recognize({
       onPartial: (t) => {
@@ -316,11 +373,12 @@ function startListening(id: string) {
       },
       onFinal: (t) => {
         stopListening = null;
-        if (effectsFor !== id) return;
+        if (effectsFor !== `${id}:mic`) return;
         if (t) net.send({ t: "heard", stepId: id, text: t });
-        else loop(); // nobody spoke yet: keep listening until the step ends
+        else if (++silent < 2) loop(); // a short pause before speaking is fine
+        else { showError("Ich habe nichts gehört. Bitte am Handy noch einmal „Jetzt sprechen“ tippen."); net.send({ t: "mic", stepId: id, on: false }); }
       },
-      onError: () => showError("Das Mikrofon hört gerade nicht zu. Bitte am Handy einen Vorschlag antippen."),
+      onError: () => { showError("Das Mikrofon hört gerade nicht zu. Bitte am Handy eine Antwort antippen."); net.send({ t: "mic", stepId: id, on: false }); },
     });
     stage.querySelector(".mic")?.classList.remove("off");
   };
@@ -338,6 +396,12 @@ document.addEventListener("keydown", (e) => {
       if (c.kind === "say") void tts.speak(c.text, c.voice, c.who);
       if (c.kind === "verse") void tts.speak(c.text, "narrator", "Erzähler");
       if (c.kind === "blessing") void tts.speak(c.text, "gabriel", "Gabriel");
+      break;
+    case "u": case "U":
+      if (S.canUndo && confirm("Einen Schritt zurück? Die letzte Frage oder Aufgabe kommt noch einmal.")) { tts.cancel(); net.send({ t: "undo" }); }
+      break;
+    case "m": case "M":
+      if (c.kind === "listen") net.send({ t: "mic", stepId: c.id, on: !c.mic });
       break;
     case "t": case "T":
       if (c.kind === "listen") {
@@ -364,6 +428,10 @@ stage.addEventListener("click", (e) => {
   if (id === "again" && confirm("Ein neues Spiel beginnen?")) net.send({ t: "reset" });
 });
 
+$("#paused-new").addEventListener("click", () => {
+  if (confirm("Das gespeicherte Spiel verwerfen und ein neues beginnen?")) net.send({ t: "reset" });
+});
+
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
 function showError(msg: string) {
   let el = document.querySelector<HTMLElement>(".error");
@@ -372,3 +440,11 @@ function showError(msg: string) {
   clearTimeout(errorTimer);
   errorTimer = setTimeout(() => el?.remove(), 6000);
 }
+
+// Countdown for timed tasks (the donkey on the pass). Runs locally from the server's end time.
+setInterval(() => {
+  const el = document.querySelector<HTMLElement>(".countdown");
+  if (!el || S?.paused) return;
+  const left = Math.max(0, Math.ceil((Number(el.dataset.ends) - Date.now()) / 1000));
+  el.textContent = Number(el.dataset.ends) ? `Noch ${left} Sekunden` : "";
+}, 250);

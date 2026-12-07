@@ -36,6 +36,8 @@ body { cursor: default; }
 #paused { position: fixed; inset: 0; background: rgba(5, 8, 20, .7); display: grid; place-content: center; text-align: center; font-size: calc(var(--u) * 7); backdrop-filter: blur(4px); z-index: 50; }
 #paused[hidden] { display: none; }
 #paused small { font-size: calc(var(--u) * 1.6); opacity: .7; }
+/* small on purpose: for a saved trial game that should not be continued */
+#paused button { justify-self: center; margin-top: calc(var(--u) * 4); font: 600 calc(var(--u) * 1.3) var(--sans); padding: calc(var(--u) * .6) calc(var(--u) * 1.6); border-radius: calc(var(--u) * .8); border: 1px solid rgba(255, 248, 232, .3); background: transparent; color: #e9dcc0; opacity: .6; cursor: pointer; }
 
 /* Bottom bar: one plain row of name tags, always the same height, shrinks to fit any width. */
 #strip { pointer-events: none; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 7); padding: 0 calc(var(--u) * 2); display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 1.2); background: linear-gradient(to top, rgba(6, 10, 26, .92), rgba(6, 10, 26, .7)); border-top: 1px solid rgba(255, 230, 180, .15); z-index: 5; }
@@ -200,3 +202,26 @@ body { cursor: default; }
 #chapter { transition: opacity .4s; }
 body:not(.setup) #help { display: none; }
 body.title-shown #chapter { opacity: 0; }
+
+/* Status line for whoever runs the laptop: tiny and faint, in the corner below the name tags. */
+#status { position: fixed; left: 6px; bottom: 2px; z-index: 7; font: 10px/1.2 ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, .32); pointer-events: none; white-space: nowrap; overflow: hidden; max-width: 98vw; }
+/* What a player said, above the character's answer */
+.quote { font: italic calc(var(--u) * 2.1)/1.35 var(--serif); color: #24407a; margin: 0 0 calc(var(--u) * 1.2); padding-left: calc(var(--u) * 1.2); border-left: 4px solid #8fb4ff; text-align: left; }
+.quote b { display: block; font: 700 calc(var(--u) * 1.3) var(--sans); letter-spacing: .12em; text-transform: uppercase; color: #5d7bb8; font-style: normal; }
+/* challenges */
+.try { font: 700 calc(var(--u) * 1.4) var(--sans); letter-spacing: .16em; text-transform: uppercase; color: #9a5b12; text-align: center; margin-bottom: calc(var(--u) * .4); }
+.verdict { margin: calc(var(--u) * 1.2) auto 0; width: max-content; padding: calc(var(--u) * .5) calc(var(--u) * 2.4); border-radius: 99px; font: 700 calc(var(--u) * 2.6) var(--display); animation: pop .5s cubic-bezier(.3, 1.6, .5, 1) both; }
+.verdict.ok { background: #3f8a4c; color: #fff; }
+.verdict.no { background: #b8442f; color: #fff; }
+.countdown { text-align: center; font: 700 calc(var(--u) * 2.4) var(--display); color: #8a2c12; }
+.path { display: flex; justify-content: center; gap: calc(var(--u) * 1.4); margin: calc(var(--u) * 1.6) 0; }
+.path i { font-style: normal; width: calc(var(--u) * 8); height: calc(var(--u) * 8); border-radius: calc(var(--u) * 1.4); display: grid; place-items: center; font: 700 calc(var(--u) * 4.6) var(--display); background: #efe2c4; color: #b6a27c; box-shadow: inset 0 0 0 3px #d8c49e; }
+.path i.ok { background: #e8b64c; color: #2b1b02; box-shadow: 0 0 calc(var(--u) * 1.6) rgba(232, 182, 76, .7); }
+.path i.bad { background: #b8442f; color: #fff; }
+.path i.missing { color: #8a7a5a; }
+.memo .arrows { display: flex; justify-content: center; gap: calc(var(--u) * 2.4); margin-top: calc(var(--u) * 1.6); }
+.memo .arrows span { font: 700 calc(var(--u) * 9) var(--display); color: #b9852a; text-shadow: 0 0 calc(var(--u) * 2) rgba(232, 182, 76, .8); animation: pop .5s cubic-bezier(.3, 1.6, .5, 1) both; }
+/* the sheep wander while they are being counted */
+.overlay-svg .wander { animation: wander var(--dur) ease-in-out var(--delay) infinite alternate; }
+@keyframes wander { to { transform: translate(var(--dx), var(--dy)); } }
+.two-cols .opts { display: grid; grid-template-columns: 1fr 1fr; }

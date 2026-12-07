@@ -34,7 +34,7 @@ describe("voice casting", () => {
     expect(soft.style).toContain(plain.style);
     expect(soft.style).toContain("flüsternd, geheimnisvoll");
     expect(castFor("gabriel", "Gabriel", "  ").style).toBe(plain.style);
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: fakeApi().fetch });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: fakeApi().fetch });
     expect(v.key({ text: "Hallo", kind: "gabriel", mood: "leise" })).not.toBe(v.key({ text: "Hallo", kind: "gabriel" }));
   });
   test("clean removes quotes and squeezes whitespace", () => {
@@ -50,14 +50,14 @@ describe("voice casting", () => {
 
 describe("voice renderer", () => {
   test("is off without an API key", async () => {
-    const v = new Voice({ engine: "gemini", apiKey: "", dir: tmp() });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "", dir: tmp() });
     expect(v.enabled).toBe(false);
     expect(await v.get({ text: "Hallo", kind: "narrator" })).toBeNull();
   });
 
   test("sends the documented request and caches the result", async () => {
     const api = fakeApi();
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: api.fetch });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch });
     const line = { text: "„Fürchtet euch nicht!“", kind: "gabriel" as const, who: "Gabriel" };
     const file = await v.get(line);
     expect(file).toBeTruthy();
@@ -78,7 +78,7 @@ describe("voice renderer", () => {
 
   test("parallel requests for one line make a single API call", async () => {
     const api = fakeApi({ delay: 30 });
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: api.fetch });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch });
     const line = { text: "Ein Stern!", kind: "narrator" as const };
     const [a, b] = await Promise.all([v.get(line), v.get(line)]);
     expect(a).toBe(b);
@@ -87,7 +87,7 @@ describe("voice renderer", () => {
 
   test("renders ahead in the background, then plays from cache", async () => {
     const api = fakeApi({ delay: 5 });
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: api.fetch, concurrency: 2 });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch, concurrency: 2 });
     const lines = ["Eins.", "Zwei.", "Drei.", "Eins."].map((text) => ({ text, kind: "narrator" as const }));
     v.ahead(lines);
     await v.idle();
@@ -97,14 +97,57 @@ describe("voice renderer", () => {
     expect(v.stats.hits).toBe(1);
   });
 
-  test("retries once on overload, gives up quietly after that", async () => {
+  test("retries on overload, gives up quietly after four attempts", async () => {
     const ok = fakeApi({ fail: 1 });
-    expect(await new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: ok.fetch }).get({ text: "Hallo", kind: "character", who: "Esel" })).toBeTruthy();
+    expect(await new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: ok.fetch }).get({ text: "Hallo", kind: "character", who: "Esel" })).toBeTruthy();
     expect(ok.calls).toHaveLength(2);
     const bad = fakeApi({ fail: 5 });
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: bad.fetch });
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: bad.fetch });
     expect(await v.get({ text: "Hallo", kind: "character" })).toBeNull();
+    await Bun.sleep(4000); // the background attempts finish
+    expect(bad.calls).toHaveLength(4);
     expect(v.stats.failed).toBe(1);
+  }, 15000);
+});
+
+describe("Gemini's per-minute limit", () => {
+  test("background lines never exceed the limit and keep room for live lines", async () => {
+    const api = fakeApi();
+    const v = new Voice({ engine: "gemini", macVoices: [], apiKey: "k", dir: tmp(), fetch: api.fetch, requestsPerMinute: 5, rateWindowMs: 300, concurrency: 5 });
+    v.ahead(Array.from({ length: 6 }, (_, i) => ({ text: `Satz ${i}`, kind: "narrator" as const })));
+    await Bun.sleep(100);
+    expect(api.calls).toHaveLength(2); // 5 per window, minus 3 kept free for the TV
+    expect(await v.get({ text: "Jetzt sofort", kind: "gabriel" })).toBeTruthy(); // a live line still gets through
+    await v.idle();
+    expect(api.calls).toHaveLength(7);
+    expect(v.stats.failed).toBe(0);
+  });
+  test("a 429 pauses all requests for as long as Gemini asks, then the line is made", async () => {
+    let first = true;
+    const calls: number[] = [];
+    const fetch429 = (async () => {
+      calls.push(Date.now());
+      if (first) { first = false; return new Response(JSON.stringify({ error: { message: "Rate limit exceeded. Please retry in 0.4s or upgrade your tier." } }), { status: 429 }); }
+      return Response.json({ steps: [{ type: "model_output", content: [{ type: "audio", data: Buffer.from(pcm).toString("base64") }] }] });
+    }) as unknown as typeof globalThis.fetch;
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: fetch429 });
+    v.ahead([{ text: "Hallo", kind: "narrator" }]);
+    await v.idle();
+    expect(calls).toHaveLength(2);
+    expect(calls[1] - calls[0]).toBeGreaterThanOrEqual(380);
+    expect(v.stats.failed).toBe(0);
+    expect(v.stats.rendered).toBe(1);
+  });
+  test.skipIf(process.platform !== "darwin")("when Gemini is too slow, the Mac speaks the line instead of the browser", async () => {
+    const slow = fakeApi({ delay: 1500 });
+    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: slow.fetch, requestsPerMinute: 100000, liveWaitMs: 300 });
+    const file = await v.get({ text: "Frohe Weihnachten!", kind: "narrator" });
+    expect(file).toBeTruthy();
+    expect(v.stats.fallbacks).toBe(1);
+    const bytes = new Uint8Array(await Bun.file(file!).arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(10000); // real speech, not the 6-byte fake
+    await Bun.sleep(1400);
+    expect(await v.get({ text: "Frohe Weihnachten!", kind: "narrator" })).not.toBe(file); // next time: Gemini's version
   });
 });
 
