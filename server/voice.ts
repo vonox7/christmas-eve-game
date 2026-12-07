@@ -1,0 +1,343 @@
+// Voices for the TV, rendered on the laptop server and cached on disk. Two engines:
+//   macos  (default, free, offline): the Mac's own German voices via the built-in `say` command.
+//          Free "Premium"/"Enhanced" voices sound much better; they are downloaded once in
+//          System Settings > Accessibility > Read & Speak (bun run check-keys says which).
+//   gemini (VOICE_ENGINE=gemini, paid): Gemini text-to-speech with per-line moods.
+// Upcoming lines are rendered ahead in the background, so most lines play instantly.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Voice as VoiceKind } from "./engine/types.ts";
+
+export interface Cast {
+  /** Gemini voice id: native German voices from the voice library (GET /v1beta/voices?language_code=de-DE). */
+  voice: string;
+  /** Speaking style hint. English on purpose (Google's advice for best results); the text stays German. */
+  style: string;
+}
+
+// The general Gemini voices (Puck, Sulafat, ...) are English voices: reading German, they sound
+// English. The de-de-* voices are native German speakers. There are no Austrian voices, and
+// Google advises against forcing an accent through the style, so the Austrian touch lives in
+// the words Claude writes, not in the accent.
+const CLEAR = "Native German speaker. Clear, natural pacing for older listeners.";
+
+/** Who sounds how. Change voices here; the cache keys include voice and style. */
+export function castFor(kind: VoiceKind, who = "", mood?: string): Cast {
+  const base = baseCast(kind, who);
+  // The mood shapes this one line; the speaker's own voice and character stay the same.
+  return mood?.trim() ? { voice: base.voice, style: `${base.style} In this line: ${mood.trim()}.` } : base;
+}
+
+function baseCast(kind: VoiceKind, who: string): Cast {
+  if (kind === "gabriel") return { voice: "de-de-podcaster-3", style: `The angel Gabriel: warm, cheerful, a little excited and slightly clumsy, solemn when announcing good news. ${CLEAR}` };
+  if (kind === "narrator") return { voice: "de-de-storyteller-4", style: `A warm storyteller reading the Christmas story to a family on Christmas Eve: calm, gentle, a smile in the voice. ${CLEAR}` };
+  if (kind === "player") return { voice: "de-de-csagent-11", style: `An eager family member calling out, friendly and a bit indignant. ${CLEAR}` };
+  if (/herodes/i.test(who)) return { voice: "de-de-concierge-5", style: `King Herod: polite, smooth and royal, but clearly suspicious. Never threatening. ${CLEAR}` };
+  if (/esel/i.test(who)) return { voice: "de-de-training-4", style: `A stubborn but good-natured donkey, slow and grumbling, comic. ${CLEAR}` };
+  if (/wirtin|maria|hanna|rahel|frau|hirtin|sterndeuterin/i.test(who)) return { voice: "de-de-tutor-8", style: `A kind, warm woman speaking gently. ${CLEAR}` };
+  if (/wirt/i.test(who)) return { voice: "de-de-training-3", style: `A busy, slightly grumpy innkeeper in a crowded town, comic but kind at heart. ${CLEAR}` };
+  if (/josef/i.test(who)) return { voice: "de-de-storyteller-2", style: `Joseph, a kind and calm carpenter. ${CLEAR}` };
+  return { voice: "de-de-csagent-3", style: `A friendly character in a Christmas play. ${CLEAR}` };
+}
+
+// ------------------------------------------------------------------ macOS voices
+export interface MacCast {
+  /** Full voice name as `say -v '?'` lists it (a bare "Flo" would pick the English Flo). */
+  voice: string;
+  /** Words per minute. */
+  rate: number;
+}
+
+/** Preferred German Mac voices per speaker, best first. Premium/Enhanced ones are free downloads. */
+export const MAC_PREFS = {
+  narrator: ["Anna (Premium)", "Petra (Premium)", "Anna (Enhanced)", "Petra (Enhanced)", "Anna"],
+  gabriel: ["Yannick (Premium)", "Yannick (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Eddy", "Anna"],
+  player: ["Helena (Premium)", "Helena (Enhanced)", "Petra (Premium)", "Petra (Enhanced)", "Sandy", "Anna"],
+  herod: ["Viktor (Premium)", "Viktor (Enhanced)", "Martin (Premium)", "Martin (Enhanced)", "Rocko", "Anna"],
+  donkey: ["Grandpa", "Rocko", "Anna"],
+  woman: ["Helena (Premium)", "Helena (Enhanced)", "Petra (Premium)", "Petra (Enhanced)", "Shelley", "Grandma", "Anna"],
+  innkeeper: ["Martin (Premium)", "Martin (Enhanced)", "Viktor (Premium)", "Viktor (Enhanced)", "Rocko", "Anna"],
+  joseph: ["Markus (Premium)", "Markus (Enhanced)", "Yannick (Premium)", "Yannick (Enhanced)", "Eddy", "Anna"],
+  other: ["Viktor (Premium)", "Viktor (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Anna"],
+} as const;
+const MAC_RATE = { narrator: 165, gabriel: 180, player: 185, character: 175 } as const;
+
+export type MacRole = keyof typeof MAC_PREFS;
+
+export function macRole(kind: VoiceKind, who = ""): MacRole {
+  if (kind === "narrator" || kind === "gabriel" || kind === "player") return kind;
+  if (/herodes/i.test(who)) return "herod";
+  if (/esel/i.test(who)) return "donkey";
+  if (/wirtin|maria|hanna|rahel|frau|hirtin|sterndeuterin/i.test(who)) return "woman";
+  if (/wirt/i.test(who)) return "innkeeper";
+  if (/josef/i.test(who)) return "joseph";
+  return "other";
+}
+
+/** German voices installed on this Mac, as `say` names them. */
+export function macVoices(): string[] {
+  if (process.platform !== "darwin") return [];
+  const out = Bun.spawnSync(["say", "-v", "?"]).stdout.toString();
+  return out.split("\n").flatMap((l) => {
+    const m = l.match(/^(.+?)\s+(de_[A-Z]{2})\s+#/);
+    return m ? [m[1].trim()] : [];
+  }).filter((n, i, all) => all.indexOf(n) === i);
+}
+
+/** The installed voice for a preferred name: "Anna" matches "Anna" or "Anna (German (Germany))". */
+export function pickMacVoice(prefs: readonly string[], installed: string[]): string | undefined {
+  for (const p of prefs) {
+    const hit = installed.find((n) => n === p || n.startsWith(`${p} (German`));
+    if (hit) return hit;
+  }
+  return installed.find((n) => /Premium|Enhanced/.test(n)) ?? installed[0];
+}
+
+/** Slower for solemn or tender lines, a bit faster for excited ones. `say` has no other mood control. */
+export function macRate(kind: VoiceKind, mood = ""): number {
+  const base = MAC_RATE[kind];
+  if (/slow|solemn|reverent|tender|calm|whisper|moved|gentle/i.test(mood)) return Math.round(base * 0.88);
+  if (/excited|cheerful|laugh|fast|hurried|proud|relieved/i.test(mood)) return Math.round(base * 1.08);
+  return base;
+}
+
+export interface Line {
+  text: string;
+  kind: VoiceKind;
+  who?: string;
+  /** How this one line is spoken (Stimmung). */
+  mood?: string;
+}
+
+/** "off": no server voice at all (demo recording, tests). */
+export type Engine = "macos" | "gemini" | "off";
+
+export interface VoiceOptions {
+  /** Default: VOICE_ENGINE from .env, else macos. */
+  engine?: Engine;
+  /** macOS only: German voices to choose from (default: what this Mac has installed). */
+  macVoices?: string[];
+  apiKey?: string;
+  model?: string;
+  dir?: string;
+  /** Injected for tests. */
+  fetch?: typeof fetch;
+  /** Parallel background renders. */
+  concurrency?: number;
+  liveTimeoutMs?: number;
+  aheadTimeoutMs?: number;
+}
+
+const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const MAX_CHARS = 1500;
+
+/** Gemini returns WAV; raw PCM (24 kHz mono s16le) is wrapped just in case. */
+export function toWav(bytes: Uint8Array, sampleRate = 24000): Uint8Array {
+  if (bytes.length >= 4 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF") return bytes;
+  const header = new DataView(new ArrayBuffer(44));
+  const str = (o: number, s: string) => [...s].forEach((c, i) => header.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); header.setUint32(4, 36 + bytes.length, true); str(8, "WAVE");
+  str(12, "fmt "); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
+  header.setUint32(24, sampleRate, true); header.setUint32(28, sampleRate * 2, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+  str(36, "data"); header.setUint32(40, bytes.length, true);
+  const out = new Uint8Array(44 + bytes.length);
+  out.set(new Uint8Array(header.buffer), 0);
+  out.set(bytes, 44);
+  return out;
+}
+
+/** Finds the base64 audio in an Interactions API response. */
+function audioFrom(json: any): string | undefined {
+  for (const step of json?.steps ?? []) {
+    if (step?.type !== "model_output") continue;
+    for (const c of step.content ?? []) if (c?.type === "audio" && c.data) return c.data;
+  }
+  return json?.output_audio?.data;
+}
+
+export class Voice {
+  readonly engine: Engine;
+  readonly enabled: boolean;
+  readonly model: string;
+  /** What the startup line and the /voices page show. */
+  readonly label: string;
+  /** German macOS voices found on this Mac. */
+  readonly installed: string[] = [];
+  readonly stats = { hits: 0, rendered: 0, failed: 0, ahead: 0, liveMs: [] as number[] };
+  private dir: string;
+  private fetch: typeof fetch;
+  private inflight = new Map<string, Promise<string | null>>();
+  private queue: { line: Line; key: string }[] = [];
+  private running = 0;
+
+  constructor(private o: VoiceOptions = {}) {
+    const env = process.env.VOICE_ENGINE;
+    this.engine = o.engine ?? (env === "gemini" || env === "off" ? env : "macos");
+    this.model = o.model ?? process.env.GEMINI_TTS_MODEL ?? "gemini-3.8-flash-tts";
+    if (this.engine === "off") {
+      this.enabled = false;
+      this.label = "off";
+    } else if (this.engine === "macos") {
+      this.installed = o.macVoices ?? macVoices();
+      this.enabled = this.installed.length > 0;
+      this.label = "macOS voices (free, offline)";
+    } else {
+      const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
+      this.enabled = !!key;
+      this.o.apiKey = key;
+      this.label = `Gemini (${this.model})`;
+    }
+    this.dir = o.dir ?? join(import.meta.dir, "..", "cache", "voices");
+    this.fetch = o.fetch ?? fetch;
+    mkdirSync(this.dir, { recursive: true });
+  }
+
+  key(line: Line): string {
+    const id = this.engine === "macos"
+      ? ["macos", this.macCast(line).voice, this.macCast(line).rate]
+      : [this.model, castFor(line.kind, line.who, line.mood).voice, castFor(line.kind, line.who, line.mood).style];
+    return createHash("sha1").update(JSON.stringify([...id, clean(line.text)])).digest("hex");
+  }
+
+  /** Which Mac voice and speed a line gets. */
+  macCast(line: Line): MacCast {
+    return { voice: pickMacVoice(MAC_PREFS[macRole(line.kind, line.who)], this.installed) ?? "Anna", rate: macRate(line.kind, line.mood) };
+  }
+
+  file(key: string) {
+    return join(this.dir, `${key}.wav`);
+  }
+
+  /** Path to the audio for a line (cached or rendered now), or null if it cannot be made. */
+  async get(line: Line): Promise<string | null> {
+    const key = this.key(line);
+    if (existsSync(this.file(key))) { this.stats.hits++; return this.file(key); }
+    // Jump the queue: a live line beats background work.
+    this.queue = this.queue.filter((q) => q.key !== key);
+    const started = Date.now();
+    const out = await this.render(line, key, this.o.liveTimeoutMs ?? 20000);
+    if (out) this.stats.liveMs.push(Date.now() - started);
+    return out;
+  }
+
+  /** Renders lines in the background, a few at a time. */
+  ahead(lines: Line[]) {
+    if (!this.enabled) return;
+    for (const line of lines) {
+      if (!clean(line.text)) continue;
+      const key = this.key(line);
+      if (existsSync(this.file(key)) || this.inflight.has(key) || this.queue.some((q) => q.key === key)) continue;
+      this.queue.push({ line, key });
+    }
+    this.pump();
+  }
+
+  /** Resolves when the background queue is empty (tests and the prep script). */
+  async idle() {
+    while (this.queue.length || this.running) await Bun.sleep(20);
+  }
+
+  private pump() {
+    while (this.running < (this.o.concurrency ?? 3) && this.queue.length) {
+      const { line, key } = this.queue.shift()!;
+      this.running++;
+      this.stats.ahead++;
+      this.render(line, key, this.o.aheadTimeoutMs ?? 60000).finally(() => { this.running--; this.pump(); });
+    }
+  }
+
+  private render(line: Line, key: string, timeoutMs: number): Promise<string | null> {
+    if (!this.enabled) return Promise.resolve(null);
+    const existing = this.inflight.get(key);
+    if (existing) return existing;
+    const job = this.synthesize(line, key, timeoutMs).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, job);
+    return job;
+  }
+
+  private async synthesize(line: Line, key: string, timeoutMs: number): Promise<string | null> {
+    return this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, timeoutMs);
+  }
+
+  private async sayMac(line: Line, key: string): Promise<string | null> {
+    const { voice, rate } = this.macCast(line);
+    const tmp = `${this.file(key)}.${process.pid}.tmp.wav`;
+    // The text goes in through stdin, so nothing in it can be read as an option.
+    const proc = Bun.spawn(["say", "-v", voice, "-r", String(rate), "-o", tmp, "--file-format=WAVE", "--data-format=LEI16@24000", "-f", "-"], {
+      stdin: new TextEncoder().encode(clean(line.text)), stdout: "ignore", stderr: "pipe",
+    });
+    if ((await proc.exited) !== 0 || !existsSync(tmp)) {
+      this.stats.failed++;
+      console.warn(`[voice] say ${voice} failed: ${(await new Response(proc.stderr).text()).trim()}`);
+      return null;
+    }
+    renameSync(tmp, this.file(key));
+    this.stats.rendered++;
+    return this.file(key);
+  }
+
+  private async gemini(line: Line, key: string, timeoutMs: number): Promise<string | null> {
+    const cast = castFor(line.kind, line.who, line.mood);
+    const body = {
+      model: this.model,
+      input: [{ type: "user_input", content: [{ type: "text", text: clean(line.text), annotations: [{ type: "speech_metadata", style: cast.style }] }] }],
+      response_format: { type: "audio" },
+      generation_config: { speech_config: [{ voice: cast.voice }] },
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await this.fetch(ENDPOINT, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": this.o.apiKey! },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok) {
+          const msg = (await res.text()).slice(0, 300);
+          if ((res.status === 429 || res.status >= 500) && attempt === 0) { await Bun.sleep(800); continue; }
+          throw new Error(`${res.status} ${msg}`);
+        }
+        const data = audioFrom(await res.json());
+        if (!data) throw new Error("no audio in the response");
+        const tmp = `${this.file(key)}.${process.pid}.tmp`;
+        writeFileSync(tmp, toWav(Buffer.from(data, "base64")));
+        renameSync(tmp, this.file(key));
+        this.stats.rendered++;
+        return this.file(key);
+      } catch (e) {
+        if (attempt === 1 || !(e instanceof Error && e.name === "TimeoutError")) {
+          this.stats.failed++;
+          console.warn(`[voice] ${line.kind}/${line.who ?? ""} failed: ${e instanceof Error ? e.message : e}`);
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+}
+
+/** What actually gets spoken: no typographic quotes, bounded length. */
+export function clean(text: string): string {
+  return String(text ?? "").replace(/[„“”"»«]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_CHARS);
+}
+
+/** Saves a WAV (helper for the voice test script). */
+export function saveWav(path: string, bytes: Uint8Array) {
+  writeFileSync(path, bytes);
+}
+
+/** Sample lines for the voice showcase page (/voices): one per speaker, as they come up in the game. */
+export const SAMPLES: (Line & { when: string })[] = [
+  { kind: "narrator", when: "Erzählt jede Station, liest die Bibelverse", text: "Nazareth, an einem stillen Abend. Maria kehrt den Hof, und hoch oben im Himmel sucht ein Engel verzweifelt nach Empfang." },
+  { kind: "gabriel", who: "Gabriel", when: "Moderiert, kommentiert Ergebnisse, verhört sich", text: "Fürchte dich nicht, Maria! Hallo? Hört man mich? Die Verbindung hier unten ist furchtbar." },
+  { kind: "gabriel", who: "Gabriel", when: "Der Verhörer (Running Gag), mit Stimmung", mood: "completely convinced, does not notice he misheard", text: "Gabriel versteht: Mir geschehe, wie du gesagt hast, auf Rollschuhen." },
+  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel, andere Stimmung: der Segen am Ende", mood: "tender and solemn, slow and warm", text: "Oma, mögen dir die Worte nie ausgehen, besonders die guten. Und möge im neuen Jahr jemand zuhören, wenn du sie sagst." },
+  { kind: "character", who: "Josef", when: "Josef, flüsternd", mood: "whispering, so as not to wake the baby", text: "Psst. Er schläft endlich. Bitte jetzt keine Engel mehr, nur für fünf Minuten." },
+  { kind: "character", who: "Josef", when: "Josef in Station 1 und 3", text: "Maria, der Tisch wackelt schon wieder. Aber gut, dann bauen wir eben einen neuen." },
+  { kind: "character", who: "Esel", when: "Der Esel auf dem Weg nach Bethlehem", text: "Noch ein Hügel? Ich bin ein Esel, kein Kamel. Na gut. Aber nur, weil Weihnachten ist." },
+  { kind: "character", who: "Wirt", when: "Die Wirte in der Herbergssuche", text: "Ein Zimmer? Heute? Ganz Bethlehem ist voll bis unters Dach! Höchstens noch der Stall hinten." },
+  { kind: "character", who: "Wirtin", when: "Die freundliche Wirtin", text: "Ach, ihr Armen, kommt herein. Im Stall ist es warm, und das Heu ist frisch." },
+  { kind: "character", who: "König Herodes", when: "Herodes bei den Sterndeutern", text: "Ein neuer König, sagt ihr? Wie reizend. Sagt mir doch Bescheid, wenn ihr ihn gefunden habt." },
+  { kind: "player", who: "Spieler", when: "Spielerantworten, die Gabriel wiederholt", text: "Wir suchen ein Zimmer für die Nacht, bitte!" },
+];

@@ -1,0 +1,25 @@
+{
+  "players": [
+    {
+      "name": "Name 1",
+      "photo": ""
+    },
+    {
+      "name": "Name 2",
+      "photo": ""
+    },
+    {
+      "name": "Mama",
+      "photo": ""
+    },
+    {
+      "name": "Papa",
+      "photo": ""
+    }
+  ],
+  "memories": [
+    "Beispiel: Der Weihnachtsbaum, der 1998 umgefallen ist.",
+    "Beispiel: Papas berühmte Bratäpfel."
+  ],
+  "notes": "Beispiel: Mama liebt Esel. Papa erzählt gern Witze."
+}

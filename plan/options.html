@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas Eve Game Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;700;800&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a warm family Christmas, a planning page that already feels like the evening
+   IDEA an Erzgebirge Schwibbogen, the candle arch with paper-cut nativity silhouettes
+   PICTURE night band with the candle arch, the Holy Family, donkey, stable and star over Bethlehem
+   COLOUR Marian lapis blue, candle gold, holly red, snow white
+   TYPE Alegreya display + Alegreya Sans text
+   LAYOUT title across the night band with the arch beneath; open choices first as card grids; decisions recap; sticky choice bar */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1131);--ink:light-dark(#17163a,#f1eee6);--mute:light-dark(#55547a,#b8b5cf);--card:light-dark(#f5f4fb,#161b46);--line:light-dark(#d9d8e8,#2d336f);--sel:light-dark(#1f2f86,#f3b33d);--gold:light-dark(#9a6300,#f3c35e);--red:light-dark(#b3202b,#ff7b7b);--seg1:light-dark(#1f2f86,#f3b33d);--seg2:light-dark(#5565c4,#b98a2c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Alegreya,Georgia,serif;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h2{font-size:clamp(28px,3.4vw,38px);font-weight:700}
+h3{font-size:24px;font-weight:700}
+p{margin:0}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.alt{background:var(--card)}
+.alt .opt{background:var(--bg)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:#0b1140;color:#f4f1e8;padding-bottom:0}
+.hero h1{font-size:clamp(36px,5.2vw,58px);font-weight:800;max-width:15em}
+.hero .lead{max-width:46em;margin-top:14px;color:#d7d6ec;font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chips span{border:1px solid #f3b33d88;color:#ffe2a6;border-radius:99px;padding:3px 12px;font-size:15px;white-space:nowrap}
+.scene{position:relative;height:clamp(220px,30vw,380px);margin:18px calc(-1 * max(5vw,16px)) 0}
+.scene svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.flame{transform-box:fill-box;transform-origin:50% 100%;animation:fl 1.7s ease-in-out infinite alternate}
+@keyframes fl{from{transform:scale(1,1)}to{transform:scale(.85,1.15)}}
+@media(prefers-reduced-motion:reduce){.flame{animation:none}}
+.sec-head{display:grid;gap:8px;margin-bottom:22px;max-width:48em}
+.sec-head p{color:var(--mute)}
+h4.sub-h{font:700 20px Alegreya,serif;margin:30px 0 12px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid.tiny{gap:12px}
+.opt{position:relative;display:flex;flex-direction:column;gap:10px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:16px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tiny .opt{padding:14px;gap:6px}
+.tiny .opt h3{font-size:21px}
+.opt:hover{border-color:color-mix(in srgb,var(--sel) 55%,var(--line))}
+.opt:has(input:checked){border-color:var(--sel);box-shadow:inset 0 0 0 1.5px var(--sel)}
+.opt:has(input:focus-visible){outline:3px solid var(--sel);outline-offset:3px}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.tick{position:absolute;top:14px;right:14px;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;background:var(--bg);z-index:1}
+.opt input[type=checkbox]~.tick{border-radius:7px}
+.opt:has(input:checked) .tick{background:var(--sel);border-color:var(--sel)}
+.opt:has(input:checked) .tick::after{content:"";width:10px;height:6px;border:solid var(--bg);border-width:0 0 3px 3px;transform:translateY(-2px) rotate(-45deg)}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding-right:34px}
+.badge{font-size:14px;font-weight:700;color:var(--red);white-space:nowrap}
+.sub{font-weight:700;color:var(--gold);margin-top:-4px;font-size:15px}
+.opt p.d{color:var(--mute);font-size:16px}
+.prev{border-radius:10px;overflow:hidden;aspect-ratio:5/3;background:#0b1140}
+.prev svg{width:100%;height:100%;display:block}
+.phones{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.pw{position:relative;display:block;cursor:pointer;border-radius:26px}
+.pw input{position:absolute;opacity:0;pointer-events:none}
+.pw .tick{top:10px;right:10px}
+.pw:has(input:checked) .tick{background:var(--sel);border-color:var(--sel)}
+.pw:has(input:checked) .tick::after{content:"";width:10px;height:6px;border:solid var(--bg);border-width:0 0 3px 3px;transform:translateY(-2px) rotate(-45deg)}
+.pw:has(input:focus-visible){outline:3px solid var(--sel);outline-offset:3px}
+.pw:not(:has(input:checked)) .pm{opacity:.45}
+.pm{border:6px solid #17163a;border-radius:24px;background:#fff;color:#17163a;padding:12px 12px 14px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.3;min-height:250px;transition:opacity .15s}
+.pw:has(input:checked) .pm{border-color:#1f2f86}
+.pm .k{font:800 17px Alegreya,serif;color:#1f2f86;padding-right:30px}
+.pm .q{color:#3b3a5c}
+.pm .big{background:#b3202b;color:#fff;border-radius:14px;padding:13px 6px;text-align:center;font-weight:700;font-size:17px;margin-top:auto}
+.pm .o{border:2px solid #1f2f86;border-radius:10px;padding:7px 8px;font-weight:500;text-align:center}
+.pm .o.on{background:#1f2f86;color:#fff}
+.pm .row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pm .row3{display:grid;grid-template-columns:48px 1fr 48px;gap:6px;align-items:center;text-align:center}
+.pm .num{font:800 34px Alegreya,serif}
+.pm .rec{display:flex;align-items:center;gap:8px;font-weight:700;color:#b3202b}
+.pm .rec i{width:12px;height:12px;border-radius:50%;background:#b3202b}
+.pm .beats{display:flex;gap:6px;justify-content:center;margin:8px 0}
+.pm .beats i{width:22px;height:22px;border-radius:50%;background:#e4e2ef}
+.pm .beats i.on{background:#f3b33d}
+.pm .cap{font-size:13px;color:#55547a;text-align:center}
+.pm svg{width:100%;height:auto;display:block;border-radius:8px}
+.decided{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 40px}
+.decided dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px}
+.decided dt{font-weight:700;white-space:nowrap}
+.decided dd{margin:0;color:var(--mute)}
+.segs{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px;margin-top:4px}
+.segs i{display:block;height:100%;background:var(--seg1)}
+.segs i:nth-child(even){background:var(--seg2)}
+.stations{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15px;color:var(--mute);margin:6px 0 0;padding:0;list-style:none}
+.stations b{color:var(--ink);font-weight:500}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;counter-reset:f}
+.flow div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.flow b{display:block;font:700 18px Alegreya,serif;margin-bottom:4px}
+.flow b::before{counter-increment:f;content:counter(f) ". ";color:var(--gold)}
+.flow s{color:var(--mute)}
+.flow em{color:var(--red);font-style:normal;font-weight:700}
+.how{display:grid;gap:28px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+ul.plain{margin:0;padding-left:1.1em;display:grid;gap:8px}
+.sched{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 22px;margin:0}
+.sched dt{font-family:Alegreya,serif;font-weight:800;font-size:24px;color:var(--gold);white-space:nowrap;line-height:1.1}
+.sched dd{margin:0}
+.notes label{font-weight:700;display:block;margin-bottom:6px}
+textarea{width:100%;min-height:110px;font:16px/1.5 "Alegreya Sans",sans-serif;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:12px}
+textarea:focus{outline:3px solid var(--sel);outline-offset:1px}
+.bar{position:sticky;bottom:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:12px max(5vw,16px)}
+.bar .wrap{display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#sum{font-size:15px;color:var(--mute);flex:1 1 300px}
+#sum b{color:var(--ink)}
+button{font:700 17px "Alegreya Sans",sans-serif;background:var(--sel);color:var(--bg);border:0;border-radius:12px;padding:12px 20px;min-height:48px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#out{display:none;margin-top:10px;min-height:160px}
+.small-note{font-size:14px;color:var(--mute);margin-top:14px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.phones{grid-template-columns:repeat(2,minmax(0,1fr))}.decided{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.how{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.grid,.flow{grid-template-columns:minmax(0,1fr)}.sched dt{font-size:20px}.phones{gap:10px}.pm{padding:10px 8px 12px;font-size:13px}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>Almost there: the last choices</h1>
+    <p class="lead">The game is settled: Die Reise nach Bethlehem, new every time, with Gabriel mishearing as a running gag. Three things are still open: the look, the personality deck and the phone controls. Pick them below, then copy your choices back to me.</p>
+    <div class="chips"><span>Die Reise nach Bethlehem</span><span>Running-gag mishears</span><span>Record and send</span><span>Draw three, keep one</span><span>Five live AI moments</span><span>All five extras</span><span>O du fröhliche + Ihr Kinderlein, kommet</span></div>
+  </div>
+  <div class="scene" aria-label="Candle arch with the nativity scene under the star of Bethlehem">
+    <svg viewBox="0 0 1200 440" preserveAspectRatio="xMidYMax slice" role="img">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1038"/><stop offset="1" stop-color="#25369a"/></linearGradient>
+        <radialGradient id="glow"><stop offset="0" stop-color="#ffd884" stop-opacity=".95"/><stop offset=".45" stop-color="#f3b33d" stop-opacity=".32"/><stop offset="1" stop-color="#f3b33d" stop-opacity="0"/></radialGradient>
+        <radialGradient id="fl"><stop offset="0" stop-color="#fff3cf" stop-opacity=".9"/><stop offset=".5" stop-color="#ffc94d" stop-opacity=".35"/><stop offset="1" stop-color="#ffb02e" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1200" height="440" fill="url(#sky)"/>
+      <g id="stars" fill="#fff"></g>
+      <path d="M0 350 Q150 300 330 330 T700 315 T1000 325 T1200 310 V440 H0Z" fill="#30449f" opacity=".6"/>
+      <g fill="#1b2a7c">
+        <rect x="60" y="300" width="40" height="45"/><rect x="104" y="285" width="34" height="60"/><path d="M104 286a17 17 0 0 1 34 0z"/><rect x="142" y="306" width="46" height="40"/>
+        <rect x="1010" y="292" width="44" height="50"/><path d="M1010 293a22 22 0 0 1 44 0z"/><rect x="1058" y="305" width="36" height="37"/><rect x="1098" y="280" width="20" height="62"/>
+      </g>
+      <g fill="#f3b33d" opacity=".85"><rect x="74" y="312" width="6" height="8"/><rect x="117" y="300" width="7" height="9"/><rect x="160" y="318" width="6" height="8"/><rect x="1028" y="306" width="7" height="9"/><rect x="1070" y="316" width="6" height="8"/></g>
+      <path d="M0 412 Q300 386 600 406 T1200 396 V440 H0Z" fill="#090e30"/>
+      <circle cx="600" cy="118" r="78" fill="url(#glow)"/>
+      <path d="M597 140 L603 140 L601 236Z" fill="#f3b33d" opacity=".6"/>
+      <polygon points="600,72 608,108 644,118 608,128 600,164 592,128 556,118 592,108" fill="#ffd36b"/>
+      <polygon points="600,96 606,112 622,118 606,124 600,140 594,124 578,118 594,112" fill="#fff4cf" transform="rotate(45 600 118)"/>
+      <ellipse cx="600" cy="382" rx="160" ry="74" fill="url(#glow)" opacity=".85"/>
+      <g fill="#05081c">
+        <path d="M250 432 V250 A350 180 0 0 1 950 250 V432" fill="none" stroke="#05081c" stroke-width="24"/>
+        <rect x="205" y="420" width="790" height="20" rx="3"/>
+        <path d="M455 256 L600 180 L745 256 L734 265 L600 195 L466 265Z"/>
+        <rect x="482" y="258" width="12" height="164"/><rect x="706" y="258" width="12" height="164"/>
+        <path d="M558 394 H636 L624 410 H570Z"/><rect x="572" y="408" width="7" height="14"/><rect x="616" y="408" width="7" height="14"/>
+        <ellipse cx="597" cy="390" rx="20" ry="7"/>
+        <circle cx="530" cy="338" r="13"/><path d="M506 422 C504 380 510 352 530 346 C546 350 554 372 550 392 L564 402 L558 422Z"/>
+        <circle cx="664" cy="300" r="13"/><path d="M642 422 L648 345 C652 320 676 316 682 340 L690 422Z"/><rect x="693" y="292" width="5" height="130" rx="2"/>
+        <ellipse cx="370" cy="372" rx="42" ry="22"/><rect x="338" y="380" width="8" height="42"/><rect x="352" y="382" width="8" height="40"/><rect x="384" y="382" width="8" height="40"/><rect x="398" y="380" width="8" height="42"/>
+        <path d="M338 368 L318 332 L300 334 L295 346 L312 352 L330 382Z"/><path d="M318 333 L313 306 L325 330Z"/><path d="M311 334 L299 311 L317 331Z"/><path d="M410 366 L424 398 L417 399Z"/>
+        <ellipse cx="800" cy="400" rx="27" ry="16"/><ellipse cx="828" cy="392" rx="10" ry="7"/><rect x="784" y="408" width="6" height="14"/><rect x="808" y="408" width="6" height="14"/>
+        <path d="M880 422 C878 360 870 320 857 291 L866 288 C881 320 891 360 893 422Z"/>
+        <path d="M861 290 C832 268 808 278 796 302 C818 286 840 286 861 293Z"/><path d="M862 290 C888 266 914 270 928 292 C906 282 884 284 862 294Z"/><path d="M861 289 C850 262 830 252 812 256 C834 262 848 274 858 292Z"/><path d="M862 289 C878 260 898 252 914 258 C894 264 878 276 866 292Z"/>
+      </g>
+      <g id="candles"></g>
+    </svg>
+  </div>
+</header>
+
+<form id="f" onsubmit="return false">
+
+<section class="band" id="look">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>1. How it looks on the TV</h2>
+      <p>Six directions, all drawn in code so they stay sharp on a big screen. Each one would carry through the whole game: the scenes, the role medallions with your photos, and the phone screens.</p>
+    </div>
+    <div class="grid" id="styles"></div>
+  </div>
+</section>
+
+<section class="band alt" id="traits">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>2. The personality deck</h2>
+      <p>Each player draws three cards on their phone and keeps one. With four players that takes twelve cards, so the deck needs at least twelve. Your seven from last round are ticked, and six new ones are added. Untick any you don't want.</p>
+    </div>
+    <div class="grid tiny" id="traitopts"></div>
+  </div>
+</section>
+
+<section class="band" id="controls">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>3. What the phones can do</h2>
+      <p>Only single taps: nothing to hold, swipe or drag. Speaking is tap to record, tap to send. Each station picks a few of these, and every player acts at least once. Untick any you don't like.</p>
+    </div>
+    <div class="phones" id="phones">
+      <label class="pw"><input type="checkbox" name="ctl" value="rec" checked><span class="tick"></span><div class="pm"><div class="k">Aufnehmen</div><div class="q">Was sagst du dem Wirt?</div><div class="rec"><i></i>Aufnahme läuft 0:04</div><div class="row" style="margin-top:auto"><div class="o">Nochmal</div><div class="o on">Senden</div></div><div class="cap">Tap to start, tap to send</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="vote" checked><span class="tick"></span><div class="pm"><div class="k">Abstimmen</div><div class="q">Wohin zuerst?</div><div class="o on">Zum Brunnen</div><div class="o">Zur Herberge</div><div class="o">Dem Esel nach</div><div class="cap">Majority decides</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="find" checked><span class="tick"></span><div class="pm"><div class="k">Finden</div><div class="q">Wo hat sich das Schaf versteckt?</div><svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#25369a"/><path d="M0 60 Q40 40 80 55 T160 50 V90 H0Z" fill="#30449f"/><path d="M0 75 Q60 62 160 72 V90 H0Z" fill="#0a0f30"/><g fill="#05081c"><path d="M20 75 L26 40 L32 75Z"/><circle cx="26" cy="38" r="9"/><rect x="90" y="52" width="28" height="22"/><path d="M86 53 L104 40 L122 53Z"/></g><ellipse cx="136" cy="68" rx="8" ry="5" fill="#f4efe0"/><circle cx="143" cy="66" r="3" fill="#f4efe0"/><circle cx="137" cy="67" r="13" fill="none" stroke="#f3b33d" stroke-width="2.5"/></svg><div class="cap">Tap the spot in the picture</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="pack" checked><span class="tick"></span><div class="pm"><div class="k">Einpacken</div><div class="q">Zwei Dinge passen noch in die Tasche.</div><div class="row"><div class="o on">Brot</div><div class="o">Decke</div><div class="o on">Laterne</div><div class="o">Honig</div></div><div class="cap">Items come back later</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="beat" checked><span class="tick"></span><div class="pm"><div class="k">Im Takt tippen</div><div class="q">Hilf dem Esel über den Pass.</div><div class="beats"><i class="on"></i><i class="on"></i><i></i><i></i></div><div class="big">Tipp</div><div class="cap">Slow and forgiving</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="pass" checked><span class="tick"></span><div class="pm"><div class="k">Weitergeben</div><div class="q">Du trägst die Laterne. Wer braucht sie jetzt?</div><div class="row"><div class="o">Maria</div><div class="o on">Josef</div></div><div class="big">Weitergeben</div><div class="cap">Travels across the TV to the next phone</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="guess" checked><span class="tick"></span><div class="pm"><div class="k">Schätzen</div><div class="q">Wie viele Schafe hat der Hirte?</div><div class="row3"><div class="o">−</div><div class="num">12</div><div class="o">+</div></div><div class="big">Fertig</div><div class="cap">Closest guess wins a small bonus</div></div></label>
+      <label class="pw"><input type="checkbox" name="ctl" value="candle" checked><span class="tick"></span><div class="pm"><div class="k">Kerze anzünden</div><div class="q">Tippe, wenn du bereit bist.</div><svg viewBox="0 0 160 70" aria-hidden="true"><rect width="160" height="70" fill="#0b1140"/><g fill="#f4efe0"><rect x="26" y="34" width="10" height="28" rx="2"/><rect x="58" y="34" width="10" height="28" rx="2"/><rect x="90" y="34" width="10" height="28" rx="2"/><rect x="122" y="34" width="10" height="28" rx="2"/></g><g fill="#ffd25e"><ellipse cx="31" cy="25" rx="4" ry="8"/><ellipse cx="63" cy="25" rx="4" ry="8"/><ellipse cx="95" cy="25" rx="4" ry="8"/></g></svg><div class="big">Anzünden</div><div class="cap">All four lit: the star appears</div></div></label>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="settled">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Already settled</h2>
+      <p>For reference. Nothing to choose here unless you want to change something; then use the notes.</p>
+    </div>
+    <div class="decided">
+      <div>
+        <h3>Die Reise nach Bethlehem</h3>
+        <div class="segs" aria-hidden="true"><i style="flex:3"></i><i style="flex:4"></i><i style="flex:5"></i><i style="flex:4"></i><i style="flex:4"></i><i style="flex:5"></i></div>
+        <ol class="stations"><li><b>Engel bei Maria</b> 3′</li><li><b>Unterwegs</b> 4′</li><li><b>Herbergssuche</b> 5′</li><li><b>Hirten</b> 4′</li><li><b>Dem Stern nach</b> 4′</li><li><b>Krippe</b> 5′</li></ol>
+        <p style="margin-top:12px">Claude invents each station's problem live from your personalities and earlier choices, so every evening is different. The Bibelfest player can steer the story back to the original.</p>
+      </div>
+      <dl>
+        <dt>Mishears</dt><dd>Running gag: one planned mishear per station, plus real dictation errors.</dd>
+        <dt>Microphone</dt><dd>One tap, through a free HTTPS tunnel to your laptop.</dd>
+        <dt>Live AI</dt><dd>Your names, characters who answer, family memories, a blessing for each of you, a keepsake page.</dd>
+        <dt>Extras</dt><dd>The TV reads aloud, the original verse, quiet carols, your faces on the figures.</dd>
+        <dt>Sing-along</dt><dd>O du fröhliche and Ihr Kinderlein, kommet. No Stille Nacht anywhere.</dd>
+        <dt>Hosting</dt><dd>Your laptop at home, connected to the TV.</dd>
+      </dl>
+    </div>
+    <h4 class="sub-h">A mishear, now without holding</h4>
+    <div class="flow" lang="de">
+      <div><b>Aufnehmen</b>Josef tippt, spricht: „Wir brauchen ein Zimmer“, tippt Senden.</div>
+      <div><b>Gabriel hört</b>The TV shows <s>ein Zimmer</s> <em>einen Zimmermann</em></div>
+      <div><b>Lassen oder reparieren?</b>Everyone votes on their phone.</div>
+      <div><b>Folgen</b>Keep it, and the story runs with it. Repair it, and everyone taps once to realign Gabriel's antenna.</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tech">
+  <div class="wrap how">
+    <div>
+      <div class="sec-head"><h2>From today to Christmas Eve</h2></div>
+      <dl class="sched">
+        <dt>7 Dec</dt><dd>You pick here. I build the server, joining, the TV screen and the phone screens.</dd>
+        <dt>~11 Dec</dt><dd>First playable stations, with recording, mishears and personalities.</dd>
+        <dt>~14 Dec</dt><dd>The whole game playable. You test a round with your wife.</dd>
+        <dt>15–20 Dec</dt><dd>Polish: drawings, sound, prompts, and fixes from your test.</dd>
+        <dt>21 Dec</dt><dd>Dress rehearsal on the real TV and Wi-Fi.</dd>
+        <dt>24 Dec</dt><dd>Play together.</dd>
+      </dl>
+    </div>
+    <div class="notes">
+      <label for="note">Anything to add?</label>
+      <textarea id="note" name="note" placeholder="Changes to anything above, names for the game, family memories you'd like woven in…"></textarea>
+      <p class="small-note">Your choices are saved in this browser only. Use the button below to send them to me.</p>
+    </div>
+  </div>
+</section>
+
+<div class="bar">
+  <div class="wrap">
+    <p id="sum"></p>
+    <button type="button" id="copy">Copy my choices</button>
+  </div>
+  <div class="wrap"><textarea id="out" readonly aria-label="Your choices as text"></textarea></div>
+</div>
+</form>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const card=(name,o,type,checked)=>'<label class="opt"><input type="'+type+'" name="'+name+'" value="'+o.id+'"'+(checked?' checked':'')+'><span class="tick"></span>'+(o.p?'<div class="prev" aria-hidden="true">'+o.p+'</div>':'')+'<div class="top"><h3>'+esc(o.name)+'</h3>'+(o.badge?'<span class="badge">'+esc(o.badge)+'</span>':'')+'</div>'+(o.sub?'<div class="sub">'+esc(o.sub)+'</div>':'')+'<p class="d">'+esc(o.d)+'</p></label>';
+const put=(id,list,name,type,on)=>{document.getElementById(id).innerHTML=list.map(o=>card(name,o,type,on(o))).join('')};
+
+const P={};
+P.schatten='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14205e"/><stop offset="1" stop-color="#b0567a"/></linearGradient></defs><rect width="200" height="120" fill="url(#sbg)"/><polygon points="150,14 153,24 163,27 153,30 150,40 147,30 137,27 147,24" fill="#ffe08a"/><g transform="translate(2 3)" fill="#000" opacity=".35"><path d="M0 70 Q50 50 100 66 T200 58 V120 H0Z"/><path d="M0 88 Q60 74 120 86 T200 80 V120 H0Z"/><path d="M0 104 H200 V120 H0Z"/></g><path d="M0 70 Q50 50 100 66 T200 58 V120 H0Z" fill="#6a3f8e"/><circle cx="40" cy="66" r="2" fill="#ffd36b"/><path d="M0 88 Q60 74 120 86 T200 80 V120 H0Z" fill="#3a2a72"/><g fill="#170f3d"><path d="M70 104 V78 L98 62 L126 78 V104Z"/><circle cx="54" cy="88" r="5"/><path d="M47 106 C47 96 50 92 54 92 C59 93 61 100 61 106Z"/><circle cx="148" cy="84" r="5"/><path d="M141 106 L143 92 C144 87 152 87 153 92 L155 106Z"/><path d="M0 104 H200 V120 H0Z"/></g><rect x="86" y="80" width="24" height="24" rx="2" fill="#ffc35a"/><rect x="0" y="0" width="200" height="120" fill="none" stroke="#0a0820" stroke-width="10"/></svg>';
+P.glas='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><rect width="200" height="120" fill="#141414"/><g stroke="#141414" stroke-width="2.5" stroke-linejoin="round"><path d="M40 120 V50 A60 46 0 0 1 160 50 V120Z" fill="#1d4ed8"/><path d="M40 50 A60 46 0 0 1 100 4 L100 40 L70 60 Z" fill="#2563eb"/><path d="M100 4 A60 46 0 0 1 160 50 L130 60 L100 40Z" fill="#1e3a8a"/><polygon points="100,16 106,32 122,36 106,40 100,56 94,40 78,36 94,32" fill="#facc15"/><path d="M40 50 L70 60 L60 90 L40 92Z" fill="#3b82f6"/><path d="M160 50 L130 60 L140 90 L160 92Z" fill="#1d4ed8"/><path d="M70 60 L100 46 L130 60 L130 70 L70 70Z" fill="#92400e"/><path d="M74 70 H126 V102 H74Z" fill="#fde68a"/><circle cx="86" cy="80" r="6" fill="#f5d0a9"/><path d="M76 102 L80 86 L92 86 L96 102Z" fill="#b91c1c"/><circle cx="114" cy="78" r="6" fill="#f5d0a9"/><path d="M106 102 L108 84 L120 84 L124 102Z" fill="#15803d"/><path d="M92 96 H108 L105 102 H95Z" fill="#a16207"/><path d="M40 92 L60 90 L74 102 L40 120Z" fill="#166534"/><path d="M160 92 L140 90 L126 102 L160 120Z" fill="#15803d"/><path d="M74 102 H126 L160 120 H40Z" fill="#166534"/></g><path d="M40 120 V50 A60 46 0 0 1 160 50 V120" fill="none" stroke="#2a2a2a" stroke-width="6"/></svg>';
+P.holz='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="hw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3418"/><stop offset="1" stop-color="#7a4a24"/></linearGradient><linearGradient id="hc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect width="200" height="120" fill="url(#hw)"/><g stroke="#4a2a12" stroke-width="1" opacity=".5"><path d="M0 20 Q100 26 200 18"/><path d="M0 44 Q100 38 200 46"/><path d="M0 66 Q100 72 200 64"/></g><rect y="92" width="200" height="28" fill="#c8874a"/><rect y="92" width="200" height="3" fill="#e0a868"/><circle cx="160" cy="24" r="14" fill="#f3b33d" opacity=".25"/><polygon points="160,14 163,21 170,24 163,27 160,34 157,27 150,24 157,21" fill="#f3c35e"/><g fill="#000" opacity=".25"><ellipse cx="52" cy="104" rx="16" ry="3.5"/><ellipse cx="100" cy="104" rx="16" ry="3.5"/><ellipse cx="148" cy="104" rx="16" ry="3.5"/></g><ellipse cx="52" cy="102" rx="14" ry="3.5" fill="#a0652f"/><path d="M40 101 L48 58 H56 L64 101Z" fill="#2b5bb5"/><path d="M40 101 L48 58 H56 L64 101Z" fill="url(#hc)"/><circle cx="52" cy="52" r="9" fill="#f1c9a5"/><path d="M43 52 A9 9 0 0 1 61 52 L60 58 H44Z" fill="#1f448c"/><ellipse cx="148" cy="102" rx="14" ry="3.5" fill="#a0652f"/><path d="M136 101 L143 56 H153 L160 101Z" fill="#7a4a24"/><path d="M136 101 L143 56 H153 L160 101Z" fill="url(#hc)"/><rect x="141" y="70" width="14" height="5" fill="#3f8a4a"/><circle cx="148" cy="49" r="9" fill="#f1c9a5"/><path d="M139 46 H157 L154 40 H142Z" fill="#3d2a17"/><path d="M144 54 Q148 60 152 54 Z" fill="#e8e0d0"/><ellipse cx="100" cy="102" rx="16" ry="3.5" fill="#a0652f"/><path d="M86 100 L90 84 H110 L114 100Z" fill="#d9a35f"/><path d="M86 100 L90 84 H110 L114 100Z" fill="url(#hc)"/><ellipse cx="100" cy="84" rx="12" ry="4" fill="#f4ecd8"/><circle cx="100" cy="80" r="5" fill="#f1c9a5"/></svg>';
+P.druck='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><defs><pattern id="hh" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="1.5" height="4" fill="#1a1410"/></pattern></defs><rect width="200" height="120" fill="#efe6d2"/><rect width="200" height="74" fill="url(#hh)"/><circle cx="100" cy="28" r="20" fill="#efe6d2"/><g stroke="#b3202b" stroke-width="2"><path d="M100 6 V50 M78 28 H122 M86 14 L114 42 M114 14 L86 42"/></g><polygon points="100,18 103,25 110,28 103,31 100,38 97,31 90,28 97,25" fill="#b3202b"/><path d="M0 74 Q50 62 100 72 T200 66 V120 H0Z" fill="#1a1410"/><g stroke="#efe6d2" stroke-width="1.2" fill="none"><path d="M10 86 Q40 80 70 86"/><path d="M130 84 Q160 78 190 84"/><path d="M20 100 Q60 94 100 100"/></g><g fill="#1a1410" stroke="#efe6d2" stroke-width="1.5"><path d="M66 112 V82 L100 62 L134 82 V112Z"/></g><g fill="#efe6d2"><rect x="88" y="90" width="24" height="22"/></g><g fill="#1a1410"><circle cx="95" cy="98" r="3.5"/><path d="M90 112 Q91 102 95 102 Q99 102 100 112Z"/><path d="M101 108 H111 L109 112 H103Z"/><circle cx="106" cy="104" r="2.5" fill="#b3202b"/></g><rect y="112" width="200" height="8" fill="#1a1410"/></svg>';
+P.popup='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><rect width="200" height="120" fill="#24357f"/><path d="M8 104 Q54 96 100 110 Q146 96 192 104 L190 40 Q146 32 100 46 Q54 32 10 40Z" fill="#000" opacity=".25" transform="translate(3 4)"/><path d="M8 104 Q54 96 100 110 L100 46 Q54 32 10 40Z" fill="#fbf7ee"/><path d="M192 104 Q146 96 100 110 L100 46 Q146 32 190 40Z" fill="#f1eadb"/><path d="M10 40 Q54 32 100 46 L100 70 Q54 58 9 66Z" fill="#b9d3f2"/><path d="M190 40 Q146 32 100 46 L100 70 Q146 58 191 66Z" fill="#a8c6ec"/><polygon points="150,44 152,50 158,52 152,54 150,60 148,54 142,52 148,50" fill="#f3b33d"/><path d="M100 110 L80 104 L120 104Z" fill="#000" opacity=".2"/><path d="M76 98 V66 L100 50 L124 66 V98 Z" fill="#b56d34"/><path d="M70 68 L100 46 L130 68 L126 70 L100 52 L74 70Z" fill="#c8392f"/><rect x="90" y="76" width="20" height="22" rx="10" fill="#f6c453"/><circle cx="50" cy="80" r="5" fill="#f2c7a5"/><path d="M43 100 Q45 86 50 86 Q55 86 57 100Z" fill="#3a78d8"/><circle cx="150" cy="78" r="5" fill="#f2c7a5"/><path d="M143 98 Q145 84 150 84 Q155 84 157 98Z" fill="#8a5a3a"/><path d="M100 46 V110" stroke="#cbbf9f" stroke-width="1.5"/></svg>';
+P.schnitt='<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="pg"><stop offset="0" stop-color="#ffd884"/><stop offset="1" stop-color="#f3b33d" stop-opacity="0"/></radialGradient></defs><rect width="200" height="120" fill="#1a2780"/><circle cx="100" cy="78" r="52" fill="url(#pg)"/><polygon points="100,10 103,22 115,25 103,28 100,40 97,28 85,25 97,22" fill="#ffd36b"/><g fill="#05081c"><path d="M30 120 V70 A70 50 0 0 1 170 70 V120" fill="none" stroke="#05081c" stroke-width="7"/><path d="M62 68 L100 46 L138 68 L134 71 L100 52 L66 71Z"/><rect x="69" y="68" width="4" height="46"/><rect x="127" y="68" width="4" height="46"/><circle cx="88" cy="88" r="5"/><path d="M80 114 C80 98 83 92 88 92 C94 94 96 104 96 114Z"/><path d="M98 104 H118 L115 110 H101Z"/><circle cx="118" cy="78" r="5"/><path d="M111 114 L113 90 C114 84 122 84 124 90 L126 114Z"/><rect x="0" y="112" width="200" height="8"/></g>'+[0,1,2,3,4,5,6].map(i=>{const a=Math.PI*i/6,x=100-70*Math.cos(a),y=70-50*Math.sin(a);return '<rect x="'+(x-2)+'" y="'+(y-12)+'" width="4" height="8" fill="#f4efe0"/><ellipse cx="'+x+'" cy="'+(y-15)+'" rx="2" ry="3.5" fill="#ffd25e"/>'}).join('')+'</svg>';
+const styles=[
+ {id:'schatten',name:'Schattenbox',sub:'Layered paper-cut in colour',d:'Paper-cut layers stacked with real depth and shadow, lit from behind. The sky changes colour with each station, from dusk in Nazareth to the starry night at the manger. The paper-cut idea with more warmth and life.',p:P.schatten,badge:'Recommended'},
+ {id:'holz',name:'Holzfiguren',sub:'Erzgebirge wooden figures',d:'Turned and painted wooden figures on a little wooden stage, like the nativity sets from Seiffen. Instantly familiar to your parents, cosy, and the photo medallions fit naturally.',p:P.holz},
+ {id:'glas',name:'Kirchenfenster',sub:'Stained glass',d:'Bold dark lines and glowing jewel colours, as in a church window. Very festive and clear on a TV, a little more solemn.',p:P.glas},
+ {id:'druck',name:'Holzschnitt',sub:'Old Bible woodcut',d:'Black ink and one red on paper, with hatched skies, like the illustrations in an old family Bible. Fits the original verses beautifully.',p:P.druck},
+ {id:'popup',name:'Pop-up-Buch',sub:'A storybook that unfolds',d:'Each station is a page that opens, and the stable and figures fold up out of it. Playful and cheerful, with page-turn animations between stations.',p:P.popup},
+ {id:'schnitt',name:'Scherenschnitt',sub:'As before, the Schwibbogen',d:'Black silhouettes against candle gold and night blue. Calm and the easiest to read, but the same look in every scene.',p:P.schnitt}
+];
+put('styles',styles,'style','radio',o=>o.id==='schatten');
+
+const traits=[
+ {id:'spass',name:'Spaßvogel',sub:'The joker',d:'Gets the punchlines. The narrator sets up gags for them to land.'},
+ {id:'bibel',name:'Bibelfest',sub:'Knows the original',d:'Reads the real verses and has a "So steht\'s aber nicht geschrieben!" button that steers the story back.'},
+ {id:'brumm',name:'Brummbär',sub:'The grumbler',d:'Complains about the cold, the donkey and the census, with a soft heart that shows at the manger.'},
+ {id:'angst',name:'Angsthase',sub:'Easily frightened',d:'Scared of everything, which makes "Fürchtet euch nicht!" land perfectly.'},
+ {id:'geniess',name:'Genießer',sub:'Always hungry',d:'Thinks of food all the time, which brings your Christmas dinner into Bethlehem.'},
+ {id:'traum',name:'Träumer',sub:'Sees signs first',d:'Spots the star, hears the angels and has the dream that warns the wise men.'},
+ {id:'orga',name:'Organisator',sub:'Keeps the bag',d:'Carries the map and the bag, and decides what gets packed and handed out.'},
+ {id:'tier',name:'Tierfreund',sub:'Talks to animals',badge:'New',d:'The donkey, the ox and the sheep answer only them. Handy when the donkey refuses to move.'},
+ {id:'spar',name:'Sparfuchs',sub:'The haggler',badge:'New',d:'Haggles with every innkeeper and the tax collector, and sometimes gets a better deal than expected.'},
+ {id:'schlaf',name:'Schlafmütze',sub:'Always tired',badge:'New',d:'Nearly sleeps through the angels on the shepherds\' field. The others have to wake them in time.'},
+ {id:'plauder',name:'Plaudertasche',sub:'Can\'t keep a secret',badge:'New',d:'Tells everyone in Bethlehem about the baby, which brings unexpected visitors to the stable.'},
+ {id:'pech',name:'Pechvogel',sub:'Bad luck, good heart',badge:'New',d:'Gabriel mishears them most often, and small mishaps follow them, always with a happy turn.'},
+ {id:'stur',name:'Sturkopf',sub:'Stubborn as the donkey',badge:'New',d:'Won\'t give in easily, so they get along best with the donkey and win every staring contest.'}
+];
+put('traitopts',traits,'trait','checkbox',()=>true);
+
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+document.getElementById('stars').innerHTML=Array.from({length:90},()=>'<circle cx="'+(rnd()*1200).toFixed(0)+'" cy="'+(rnd()*300).toFixed(0)+'" r="'+(0.6+rnd()*1.6).toFixed(1)+'" opacity="'+(0.35+rnd()*0.6).toFixed(2)+'"/>').join('');
+document.getElementById('candles').innerHTML=Array.from({length:9},(_,i)=>{const a=Math.PI*i/8,x=600-350*Math.cos(a),y=250-180*Math.sin(a)-11;return '<circle cx="'+x+'" cy="'+(y-34)+'" r="20" fill="url(#fl)"/><rect x="'+(x-5)+'" y="'+(y-26)+'" width="10" height="26" rx="2" fill="#f4efe0"/><ellipse class="flame" style="animation-delay:-'+(i*0.37).toFixed(2)+'s" cx="'+x+'" cy="'+(y-35)+'" rx="4.5" ry="9" fill="#ffd25e"/>'}).join('');
+
+const CTL={rec:'Aufnehmen',vote:'Abstimmen',find:'Finden',pack:'Einpacken',beat:'Im Takt tippen',pass:'Weitergeben',guess:'Schätzen',candle:'Kerze anzünden'};
+const f=document.getElementById('f');
+const KEY='xmas-plan-v3';
+const NAMES=['style','trait','ctl'];
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){for(const el of f.querySelectorAll('input')){if(el.name in s)el.checked=[].concat(s[el.name]).includes(el.value)}if(s.note)f.note.value=s.note}}catch(e){}
+const vals=n=>[...f.querySelectorAll('input[name="'+n+'"]:checked')].map(i=>i.value);
+const update=()=>{
+ const st=styles.find(o=>o.id===vals('style')[0]),tr=traits.filter(o=>vals('trait').includes(o.id)),ct=vals('ctl').map(v=>CTL[v]);
+ const warn=tr.length<12?' (fewer than 12: some players draw fewer than three)':'';
+ document.getElementById('sum').innerHTML='<b>'+esc(st?st.name:'No look chosen')+'</b> · '+tr.length+' personalities'+esc(warn)+' · '+ct.length+' phone controls';
+ const save={};for(const n of NAMES)save[n]=vals(n);save.note=f.note.value;
+ try{localStorage.setItem(KEY,JSON.stringify(save))}catch(e){}
+ const note=f.note.value.trim();
+ return 'My choices, round 3:\n- Look: '+(st?st.name:'(none)')+'\n- Personality deck ('+tr.length+'): '+(tr.map(o=>o.name).join(', ')||'(none)')+'\n- Phone controls: '+(ct.join(', ')||'(none)')+(note?'\n- Notes: '+note:'');
+};
+f.addEventListener('change',update);f.note.addEventListener('input',update);
+update();
+document.getElementById('copy').addEventListener('click',async e=>{
+ const txt=update(),out=document.getElementById('out'),b=e.currentTarget;
+ try{await navigator.clipboard.writeText(txt);b.textContent='Copied, paste it in the chat';setTimeout(()=>b.textContent='Copy my choices',2500)}
+ catch(err){out.value=txt;out.style.display='block';out.focus();out.select();b.textContent='Select the text and copy it'}
+});
+}
+</script>
+</body>
+</html>

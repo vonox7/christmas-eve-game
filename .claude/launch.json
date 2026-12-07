@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bethlehem-sim",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "DEV=1 PORT=3210 BOTS=3 FAKE_TV=1 FAST=1 bun run server/index.ts"],
+      "port": 3210
+    }
+  ]
+}
