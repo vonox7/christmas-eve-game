@@ -72,12 +72,16 @@ export function loadConfig(): FamilyConfig {
  * evening will most likely get first. Rendered in the background once; they stay in cache/voices/.
  */
 export function likelyLines(history: History): SpokenLine[] {
+  // Gemini makes only so many lines a day: first the fixed texts, then the version of every
+  // station the next evening will use (the least used one), then the others.
   const lines: SpokenLine[] = [...fixedLines()];
+  const later: SpokenLine[] = [];
   for (const id of STATION_IDS) {
     const used = history.list(`station:${id}`);
     const scripts = preparedScripts(id).sort((a, b) => used.indexOf(textKey(a.intro)) - used.indexOf(textKey(b.intro)));
-    for (const sc of scripts) lines.push(...scriptLines(sc as Record<string, unknown>));
+    scripts.forEach((sc, i) => (i === 0 ? lines : later).push(...scriptLines(sc as Record<string, unknown>)));
   }
+  lines.push(...later);
   return lines.map((l) => ({ ...l, text: render(l.text, []) })).filter((l) => !hasPlaceholder(l.text));
 }
 

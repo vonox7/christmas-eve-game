@@ -225,3 +225,8 @@ body.title-shown #chapter { opacity: 0; }
 .overlay-svg .wander { animation: wander var(--dur) ease-in-out var(--delay) infinite alternate; }
 @keyframes wander { to { transform: translate(var(--dx), var(--dy)); } }
 .two-cols .opts { display: grid; grid-template-columns: 1fr 1fr; }
+
+/* A line without voice: someone reads it aloud. */
+#readaloud { position: fixed; top: calc(var(--u) * 2.2); left: 50%; transform: translateX(-50%); z-index: 40; padding: calc(var(--u) * .9) calc(var(--u) * 2.6); border-radius: 999px; background: var(--gold); color: #1b1408; font: 700 calc(var(--u) * 2.4) var(--sans); box-shadow: 0 0 calc(var(--u) * 3) rgba(255, 210, 120, .5); animation: readaloud 1.6s ease-in-out infinite alternate; }
+#readaloud[hidden] { display: none; }
+@keyframes readaloud { from { opacity: .85; } to { opacity: 1; box-shadow: 0 0 calc(var(--u) * 5) rgba(255, 210, 120, .75); } }

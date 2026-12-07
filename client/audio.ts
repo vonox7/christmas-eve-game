@@ -4,85 +4,42 @@
 export type VoiceKind = "narrator" | "gabriel" | "character" | "player";
 
 // ------------------------------------------------------------------ text to speech
-const synth = window.speechSynthesis;
-let voices: SpeechSynthesisVoice[] = [];
-const loadVoices = () => { voices = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith("de")); };
-loadVoices();
-synth.onvoiceschanged = loadVoices;
-
-const PREFS: Record<VoiceKind, string[]> = {
-  narrator: ["Anna (Premium)", "Anna (Enhanced)", "Petra (Premium)", "Anna", "Petra", "Google Deutsch", "Helena"],
-  gabriel: ["Markus (Premium)", "Yannick (Premium)", "Markus", "Yannick", "Google Deutsch", "Martin"],
-  character: ["Yannick (Premium)", "Viktor", "Yannick", "Markus", "Google Deutsch", "Anna"],
-  player: ["Petra (Premium)", "Helena", "Petra", "Anna", "Google Deutsch"],
-};
-const STYLE: Record<VoiceKind, [rate: number, pitch: number]> = { narrator: [0.95, 1], gabriel: [0.93, 1.08], character: [0.98, 0.88], player: [1, 1.05] };
-
-function voiceFor(kind: VoiceKind): SpeechSynthesisVoice | undefined {
-  for (const name of PREFS[kind]) {
-    const v = voices.find((x) => x.name === name) ?? voices.find((x) => x.name.startsWith(name));
-    if (v) return v;
-  }
-  return voices[0]; // German only (filtered above), or undefined
-}
-
+// Only the natural voices rendered on the server. No system voice: if a line has no voice
+// (Gemini too slow or today's allowance used up), the TV asks someone to read it aloud.
 let speakToken = {};
 let current: HTMLAudioElement | null = null;
 let serverVoice = true;
 
-/** Fallback only: a German system voice. Never an English one reading German text. */
-function speakSystem(text: string, kind: VoiceKind, token: object, rate: number): Promise<void> {
-  const v = voiceFor(kind);
-  if (!v) return new Promise((r) => setTimeout(r, 1200 + text.length * 60)); // stay silent, keep the pace
-  const parts = text.replace(/[„“”"»«]/g, "").match(/[^.!?…]+[.!?…]*\s*/g) ?? [text];
-  const [r0, pitch] = STYLE[kind] ?? STYLE.narrator;
-  return parts.reduce<Promise<void>>((prev, part) => prev.then(() => new Promise<void>((resolve) => {
-    if (speakToken !== token || !part.trim()) return resolve();
-    const u = new SpeechSynthesisUtterance(part.trim());
-    u.lang = "de-DE";
-    u.voice = v;
-    u.rate = r0 * rate;
-    u.pitch = pitch;
-    const guard = setTimeout(resolve, 2500 + part.length * 110);
-    u.onend = u.onerror = () => { clearTimeout(guard); resolve(); };
-    synth.speak(u);
-  })), Promise.resolve());
-}
+export type Spoken = "played" | "missing" | "cancelled";
 
 export const tts = {
   rate: 1,
-  /** Use the natural server voices (set from the server state). */
+  /** Whether the server has a voice engine at all (set from the server state). */
   set server(on: boolean) { serverVoice = on; },
-  /**
-   * Reads a line aloud with the natural voice rendered on the laptop server (usually cached
-   * ahead of time). Resolves true when finished, false if cancelled.
-   */
-  async speak(text: string, kind: VoiceKind = "narrator", who = "", mood = ""): Promise<boolean> {
+  /** Plays a line's voice from the laptop server (usually cached ahead of time). */
+  async speak(text: string, kind: VoiceKind = "narrator", who = "", mood = ""): Promise<Spoken> {
     this.cancel();
     const token = (speakToken = {});
-    let played = false;
-    if (serverVoice) {
-      played = await new Promise<boolean>((resolve) => {
-        const a = new Audio(`/speak?${new URLSearchParams({ kind, who, text, ...(mood ? { mood } : {}) })}`);
-        current = a;
-        a.playbackRate = this.rate;
-        a.onended = () => resolve(true);
-        a.onerror = () => resolve(false);
-        a.play().catch(() => resolve(false));
-      });
-      if (current && speakToken === token) current = null;
-    }
-    if (!played && speakToken === token) await speakSystem(text, kind, token, this.rate);
-    return speakToken === token;
+    if (!serverVoice) return "missing";
+    const played = await new Promise<boolean>((resolve) => {
+      const a = new Audio(`/speak?${new URLSearchParams({ kind, who, text, ...(mood ? { mood } : {}) })}`);
+      current = a;
+      a.playbackRate = this.rate;
+      a.onended = () => resolve(true);
+      a.onerror = () => resolve(false);
+      a.play().catch(() => resolve(false));
+    });
+    if (current && speakToken === token) current = null;
+    if (speakToken !== token) return "cancelled";
+    return played ? "played" : "missing";
   },
   cancel() {
     speakToken = {};
     current?.pause();
     current = null;
-    synth.cancel();
   },
   pause(on: boolean) {
-    if (on) { current?.pause(); synth.pause(); } else { void current?.play().catch(() => {}); synth.resume(); }
+    if (on) current?.pause(); else void current?.play().catch(() => {});
   },
 };
 

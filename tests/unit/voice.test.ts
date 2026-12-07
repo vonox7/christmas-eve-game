@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { castFor, clean, MAC_PREFS, macRate, macRole, pickMacVoice, toWav, Voice } from "../../server/voice.ts";
+import { castFor, clean, MAC_PREFS, macRate, macRole, pickMacVoice, retryWait, toWav, Voice } from "../../server/voice.ts";
 
 const pcm = new Uint8Array([1, 0, 2, 0, 3, 0]);
 
@@ -138,16 +138,54 @@ describe("Gemini's per-minute limit", () => {
     expect(v.stats.failed).toBe(0);
     expect(v.stats.rendered).toBe(1);
   });
-  test.skipIf(process.platform !== "darwin")("when Gemini is too slow, the Mac speaks the line instead of the browser", async () => {
-    const slow = fakeApi({ delay: 1500 });
-    const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: slow.fetch, requestsPerMinute: 100000, liveWaitMs: 300 });
-    const file = await v.get({ text: "Frohe Weihnachten!", kind: "narrator" });
-    expect(file).toBeTruthy();
-    expect(v.stats.fallbacks).toBe(1);
-    const bytes = new Uint8Array(await Bun.file(file!).arrayBuffer());
-    expect(bytes.length).toBeGreaterThan(10000); // real speech, not the 6-byte fake
-    await Bun.sleep(1400);
-    expect(await v.get({ text: "Frohe Weihnachten!", kind: "narrator" })).not.toBe(file); // next time: Gemini's version
+  test("when Gemini is too slow there is no stand-in voice; a repeat gets Gemini's version", async () => {
+    const slow = fakeApi({ delay: 600 });
+    const v = new Voice({ engine: "gemini", macVoices: ["Anna"], apiKey: "k", dir: tmp(), fetch: slow.fetch, requestsPerMinute: 100000, liveWaitMs: 200 });
+    expect(await v.get({ text: "Frohe Weihnachten!", kind: "narrator" })).toBeNull();
+    expect(v.stats.missing).toBe(1);
+    await Bun.sleep(700);
+    expect(await v.get({ text: "Frohe Weihnachten!", kind: "narrator" })).toBeTruthy();
+    expect(slow.calls).toHaveLength(1);
+  });
+});
+
+describe("Gemini's daily limit", () => {
+  const dayRefusal = () => new Response(JSON.stringify({ error: { message: "Rate limit exceeded for model gemini-3.8-flash-tts (limit: 100 requests per day on Tier 1). Please retry in 15h9m19s or upgrade your tier.", code: "too_many_requests" } }), { status: 429 });
+
+  test("reads Gemini's wait times", () => {
+    expect(retryWait("Please retry in 0.4s or upgrade")).toBe(400);
+    expect(retryWait("Please retry in 15h9m19s or upgrade")).toBe((15 * 3600 + 9 * 60 + 19) * 1000);
+    expect(retryWait("retry in 2m")).toBe(120000);
+    expect(retryWait("retry in 500ms")).toBe(500);
+    expect(retryWait("no hint")).toBeUndefined();
+  });
+
+  test("a daily refusal stops all requests, also after a restart, and no line is retried", async () => {
+    const dir = tmp();
+    let calls = 0;
+    const refuse = (async () => { calls++; return dayRefusal(); }) as unknown as typeof globalThis.fetch;
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir, fetch: refuse });
+    v.ahead([{ text: "Eins", kind: "narrator" }, { text: "Zwei", kind: "narrator" }, { text: "Drei", kind: "narrator" }, { text: "Vier", kind: "narrator" }]);
+    await v.idle();
+    expect(calls).toBeLessThanOrEqual(3); // only the ones already on their way
+    expect(v.stats.failed).toBe(0);
+    expect(v.status().dayLimitUntil).not.toBe("");
+    expect(await v.get({ text: "Fünf", kind: "gabriel" })).toBeNull(); // the TV shows it to read aloud, at once
+    const before = calls;
+    const restarted = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir, fetch: refuse });
+    expect(await restarted.get({ text: "Sechs", kind: "gabriel" })).toBeNull();
+    expect(calls).toBe(before);
+  });
+
+  test("the warm-up leaves part of the day for the game and does not wait for tomorrow", async () => {
+    const api = fakeApi();
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch, requestsPerDay: 5, warmReserve: 2, concurrency: 1 });
+    v.warm(Array.from({ length: 6 }, (_, i) => ({ text: `Vorrat ${i}`, kind: "narrator" as const })));
+    await v.idle(true);
+    expect(api.calls).toHaveLength(3);
+    expect(v.warmLeft).toBe(3);
+    expect(await v.get({ text: "Im Spiel", kind: "gabriel" })).toBeTruthy(); // the game still gets its lines
+    expect(v.status().today).toBe(4);
   });
 });
 

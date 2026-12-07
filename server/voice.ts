@@ -5,7 +5,7 @@
 //   gemini (VOICE_ENGINE=gemini, paid): Gemini text-to-speech with per-line moods.
 // Upcoming lines are rendered ahead in the background, so most lines play instantly.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Voice as VoiceKind } from "./engine/types.ts";
 
@@ -130,13 +130,50 @@ export interface VoiceOptions {
   requestsPerMinute?: number;
   /** Length of that window (tests shorten it). */
   rateWindowMs?: number;
-  /** Gemini: how long the TV waits for a line before the Mac speaks it instead. */
+  /** Gemini: requests allowed per day (default GEMINI_RPD from .env, else 100: the "Tier 1" limit). */
+  requestsPerDay?: number;
+  /** Gemini: requests per day the automatic warm-up leaves for the game itself (default 40). */
+  warmReserve?: number;
+  /** Gemini: how long the TV waits for a line before showing it to be read aloud. */
   liveWaitMs?: number;
   /** Gemini: timeout of one request. */
   requestTimeoutMs?: number;
 }
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+
+/** How long Gemini asks us to wait, in ms: "retry in 0.4s", "retry in 15h9m19s", "retry in 500ms". */
+export function retryWait(message: string): number | undefined {
+  const m = message.match(/retry in\s+((?:[\d.]+\s*(?:h|ms|m|s)\s*)+)/i);
+  if (!m) return undefined;
+  const unit = { h: 3600000, m: 60000, s: 1000, ms: 1 } as const;
+  let ms = 0;
+  for (const [, n, u] of m[1].matchAll(/([\d.]+)\s*(h|ms|m|s)/gi)) ms += Number(n) * unit[u.toLowerCase() as keyof typeof unit];
+  return ms;
+}
+
+/** Gemini's daily limits start over at midnight Pacific time. */
+const pacificDay = (t = Date.now()) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+const clock = (t: number) => new Date(t).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Gemini requests, kept on disk next to the voices: the server and `bun run prerender` share one
+ * budget, and a restart does not forget that today's requests are used up.
+ */
+interface Usage {
+  /** Pacific date the count belongs to. */
+  day: string;
+  /** Lines made that day. */
+  count: number;
+  /** When recent requests were sent (per-minute limit). */
+  recent: number[];
+  /** Gemini asked for a short pause (per-minute limit). */
+  pausedUntil: number;
+  /** Gemini said the daily limit is used up until then. */
+  blockedUntil: number;
+}
+
+type Need = "live" | "ahead" | "warm";
 const MAX_CHARS = 1500;
 
 /** Gemini returns WAV; raw PCM (24 kHz mono s16le) is wrapped just in case. */
@@ -171,7 +208,7 @@ export class Voice {
   readonly label: string;
   /** German macOS voices found on this Mac (the voices, or Gemini's stand-in when it is too slow). */
   readonly installed: string[] = [];
-  readonly stats = { hits: 0, rendered: 0, failed: 0, ahead: 0, fallbacks: 0, rateWaits: 0, liveMs: [] as number[] };
+  readonly stats = { hits: 0, rendered: 0, failed: 0, skipped: 0, ahead: 0, missing: 0, rateWaits: 0, liveMs: [] as number[] };
   private dir: string;
   private fetch: typeof fetch;
   private inflight = new Map<string, Promise<string | null>>();
@@ -179,9 +216,9 @@ export class Voice {
   /** Lines that might come up some evening (warm-up at server start); only rendered when nothing else waits. */
   private warmQueue: { line: Line; key: string }[] = [];
   private running = 0;
-  /** Gemini requests sent in the current window, and a pause Gemini asked for (429). */
-  private sent: number[] = [];
-  private pausedUntil = 0;
+  /** Wakes the warm-up again once Gemini's daily limit is over. */
+  private wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  private warnedUntil = 0;
 
   constructor(private o: VoiceOptions = {}) {
     const env = process.env.VOICE_ENGINE;
@@ -198,8 +235,7 @@ export class Voice {
       const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
       this.enabled = !!key;
       this.o.apiKey = key;
-      this.installed = o.macVoices ?? macVoices();
-      this.label = `Gemini (${this.model})${this.installed.length ? ", macOS voices when Gemini is too slow" : ""}`;
+      this.label = `Gemini (${this.model}), a line without voice is shown to read aloud`;
     }
     this.dir = o.dir ?? join(import.meta.dir, "..", "cache", "voices");
     this.fetch = o.fetch ?? fetch;
@@ -226,6 +262,11 @@ export class Voice {
     return join(this.dir, `${key}.wav`);
   }
 
+  /** Whether a line's voice is already on disk. */
+  cached(line: Line) {
+    return existsSync(this.file(this.key(line)));
+  }
+
   /** Path to the audio for a line (cached or rendered now), or null if it cannot be made. */
   async get(line: Line): Promise<string | null> {
     const key = this.key(line);
@@ -234,17 +275,15 @@ export class Voice {
     this.queue = this.queue.filter((q) => q.key !== key);
     this.warmQueue = this.warmQueue.filter((q) => q.key !== key);
     const started = Date.now();
-    const job = this.render(line, key, true);
-    const out = this.engine === "gemini" && this.installed.length
-      ? await Promise.race([job, Bun.sleep(this.o.liveWaitMs ?? 8000).then(() => null)])
+    const job = this.render(line, key, "live");
+    // Gemini gets a few seconds; after that (or when today's allowance is used up) the TV shows
+    // the line to be read aloud. Gemini keeps working on it, so a repeat gets the voice.
+    const out = this.engine === "gemini"
+      ? await Promise.race([job, Bun.sleep(this.o.liveWaitMs ?? 10000).then(() => null)])
       : await job;
     if (out) { this.stats.liveMs.push(Date.now() - started); return out; }
-    if (this.engine !== "gemini" || !this.installed.length) return null;
-    // Gemini is too slow or refused: the Mac speaks this one. Gemini keeps working on it in the
-    // background, so a repeat of the line gets the Gemini voice.
-    this.stats.fallbacks++;
-    const fallback = this.keyFor("macos", line);
-    return existsSync(this.file(fallback)) ? this.file(fallback) : this.sayMac(line, fallback);
+    this.stats.missing++;
+    return null;
   }
 
   /** Renders lines in the background, a few at a time, in the order they will be spoken. */
@@ -273,32 +312,74 @@ export class Voice {
 
   /** What the voice renderer is doing, for the TV's status line. */
   status() {
+    const u = this.engine === "gemini" ? this.usage() : undefined;
     return {
       engine: this.engine, queued: this.queue.length, warming: this.warmQueue.length, running: this.running,
-      rendered: this.stats.rendered, hits: this.stats.hits, fallbacks: this.stats.fallbacks, failed: this.stats.failed,
-      waitingForLimit: Math.max(0, Math.round((this.pausedUntil - Date.now()) / 1000)),
+      rendered: this.stats.rendered, hits: this.stats.hits, missing: this.stats.missing, failed: this.stats.failed,
+      waitingForLimit: u ? Math.max(0, Math.round((u.pausedUntil - Date.now()) / 1000)) : 0,
+      today: u?.count ?? 0, perDay: this.perDay,
+      dayLimitUntil: u && u.blockedUntil > Date.now() ? clock(u.blockedUntil) : u && u.count >= this.perDay ? "midnight PT" : "",
     };
   }
 
-  /** Resolves when the background queue is empty (tests and the prep script). */
+  /** Resolves when the background queue is empty, or only waits for tomorrow's Gemini allowance. */
   async idle(includeWarm = false) {
-    while (this.queue.length || this.running || (includeWarm && this.warmQueue.length)) await Bun.sleep(20);
+    while (this.queue.length || this.running || (includeWarm && this.warmQueue.length && this.dayLeft("warm"))) await Bun.sleep(20);
+  }
+
+  /** Lines of the warm-up that are not in the cache yet. */
+  get warmLeft() { return this.warmQueue.length; }
+
+  // ---------------------------------------------------------------- Gemini's limits
+
+  private get perDay() { return this.o.requestsPerDay ?? (Number(process.env.GEMINI_RPD) || 100); }
+  private get usageFile() { return join(this.dir, "gemini-usage.json"); }
+
+  private usage(): Usage {
+    let u: Partial<Usage> = {};
+    try { u = JSON.parse(readFileSync(this.usageFile, "utf8")); } catch { /* none yet */ }
+    const day = pacificDay();
+    return { day, count: u.day === day ? (u.count ?? 0) : 0, recent: u.recent ?? [], pausedUntil: u.pausedUntil ?? 0, blockedUntil: u.blockedUntil ?? 0 };
+  }
+
+  private saveUsage(u: Usage) {
+    const tmp = `${this.usageFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(u));
+    renameSync(tmp, this.usageFile);
+  }
+
+  /** Whether today's Gemini allowance still has room; the warm-up leaves some for the game. */
+  private dayLeft(need: Need): boolean {
+    if (this.engine !== "gemini") return true;
+    const u = this.usage();
+    if (u.blockedUntil > Date.now()) return false;
+    return u.count < (need === "warm" ? this.perDay - (this.o.warmReserve ?? 40) : this.perDay);
   }
 
   private pump() {
     while (this.running < (this.o.concurrency ?? 3) && (this.queue.length || this.warmQueue.length)) {
-      const { line, key } = (this.queue.length ? this.queue : this.warmQueue).shift()!;
+      const need: Need = this.queue.length ? "ahead" : "warm";
+      // Warm-up waits for tomorrow's allowance instead of using up what the game needs.
+      if (need === "warm" && !this.dayLeft("warm")) return this.wakeLater();
+      const { line, key } = (need === "ahead" ? this.queue : this.warmQueue).shift()!;
       this.running++;
       this.stats.ahead++;
-      this.render(line, key, false).finally(() => { this.running--; this.pump(); });
+      this.render(line, key, need).finally(() => { this.running--; this.pump(); });
     }
   }
 
-  private render(line: Line, key: string, live: boolean): Promise<string | null> {
+  private wakeLater() {
+    if (this.wakeTimer) return;
+    const until = this.usage().blockedUntil - Date.now();
+    this.wakeTimer = setTimeout(() => { this.wakeTimer = undefined; this.pump(); }, Math.min(Math.max(until, 60000), 30 * 60000));
+    this.wakeTimer.unref?.();
+  }
+
+  private render(line: Line, key: string, need: Need): Promise<string | null> {
     if (!this.enabled) return Promise.resolve(null);
     const existing = this.inflight.get(key);
     if (existing) return existing;
-    const job = (this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, live)).finally(() => this.inflight.delete(key));
+    const job = (this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, need)).finally(() => this.inflight.delete(key));
     this.inflight.set(key, job);
     return job;
   }
@@ -324,24 +405,27 @@ export class Voice {
    * Waits for a free request under Gemini's per-minute limit. Background work keeps a little room
    * for lines the TV needs right now. Returns false if the wait would pass the deadline.
    */
-  private async slot(live: boolean, deadline: number): Promise<boolean> {
+  private async slot(need: Need, deadline: number): Promise<"ok" | "late" | "day"> {
     const window = this.o.rateWindowMs ?? 60000;
     const perWindow = this.o.requestsPerMinute ?? (Number(process.env.GEMINI_RPM) || 10);
-    const limit = Math.max(1, live ? perWindow - 1 : perWindow - 3);
+    const limit = Math.max(1, need === "live" ? perWindow - 1 : perWindow - 3);
     let waited = false;
     for (;;) {
+      if (!this.dayLeft(need)) return "day";
       const now = Date.now();
-      this.sent = this.sent.filter((t) => now - t < window);
-      const full = this.sent.length >= limit ? this.sent[this.sent.length - limit] + window - now : 0;
-      const wait = Math.max(this.pausedUntil - now, full);
-      if (wait <= 0) { this.sent.push(now); return true; }
-      if (now + wait > deadline) return false;
+      const u = this.usage();
+      u.recent = u.recent.filter((t) => now - t < window);
+      const full = u.recent.length >= limit ? u.recent[u.recent.length - limit] + window - now : 0;
+      const wait = Math.max(u.pausedUntil - now, full);
+      if (wait <= 0) { u.recent.push(now); this.saveUsage(u); return "ok"; }
+      if (now + wait > deadline) return "late";
       if (!waited) { waited = true; this.stats.rateWaits++; }
       await Bun.sleep(Math.min(wait, 250));
     }
   }
 
-  private async gemini(line: Line, key: string, live: boolean): Promise<string | null> {
+  private async gemini(line: Line, key: string, need: Need): Promise<string | null> {
+    const live = need === "live";
     const cast = castFor(line.kind, line.who, line.mood);
     const body = {
       model: this.model,
@@ -350,14 +434,17 @@ export class Voice {
       generation_config: { speech_config: [{ voice: cast.voice }] },
     };
     // A live line may wait a little; background lines wait as long as it takes.
-    const deadline = Date.now() + (live ? (this.o.liveWaitMs ?? 8000) : 15 * 60000);
+    const deadline = Date.now() + (live ? (this.o.liveWaitMs ?? 10000) : 15 * 60000);
     const fail = (why: string) => {
       this.stats.failed++;
       console.warn(`[voice] ${line.kind}/${line.who ?? ""} failed: ${why}`);
       return null;
     };
     for (let attempt = 0; attempt < 4; attempt++) {
-      if (!(await this.slot(live, deadline))) return live ? null : fail("rate limit wait too long");
+      const slot = await this.slot(need, deadline);
+      // Today's allowance is used up: the TV shows the line to read aloud; no retries until tomorrow.
+      if (slot === "day") { this.stats.skipped++; return null; }
+      if (slot === "late") return live ? null : fail("rate limit wait too long");
       try {
         const res = await this.fetch(ENDPOINT, {
           method: "POST",
@@ -368,9 +455,22 @@ export class Voice {
         if (!res.ok) {
           const msg = (await res.text()).slice(0, 300);
           if (res.status === 429) {
+            const wait = retryWait(msg) ?? 10000;
+            const u = this.usage();
+            if (/per day|daily/i.test(msg) || wait > 5 * 60000) {
+              // The daily limit: no more requests until Gemini allows them again.
+              u.blockedUntil = Math.max(u.blockedUntil, Date.now() + wait);
+              this.saveUsage(u);
+              if (Date.now() > this.warnedUntil) {
+                this.warnedUntil = u.blockedUntil;
+                console.warn(`[voice] Gemini's daily limit is used up until ${clock(u.blockedUntil)}; until then the TV shows new lines to read aloud.`);
+              }
+              this.stats.skipped++;
+              return null;
+            }
             // Over the per-minute limit: pause all requests for as long as Gemini asks, then retry.
-            const seconds = Number(msg.match(/retry in ([\d.]+)\s*s/i)?.[1] ?? 10);
-            this.pausedUntil = Math.max(this.pausedUntil, Date.now() + seconds * 1000);
+            u.pausedUntil = Math.max(u.pausedUntil, Date.now() + wait);
+            this.saveUsage(u);
             continue;
           }
           if (res.status >= 500) { await Bun.sleep(800 * (attempt + 1)); continue; }
@@ -381,6 +481,9 @@ export class Voice {
         const tmp = `${this.file(key)}.${process.pid}.tmp`;
         writeFileSync(tmp, toWav(Buffer.from(data, "base64")));
         renameSync(tmp, this.file(key));
+        const u = this.usage();
+        u.count++;
+        this.saveUsage(u);
         this.stats.rendered++;
         return this.file(key);
       } catch (e) {

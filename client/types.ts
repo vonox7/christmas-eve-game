@@ -42,6 +42,6 @@ export interface ClientState {
   /** Tiny line for whoever runs the laptop. */
   status: {
     step: number; phase: string; current: string; saved: string; narrator: string;
-    voice: { engine: string; queued: number; warming: number; running: number; rendered: number; hits: number; fallbacks: number; failed: number; waitingForLimit: number };
+    voice: { engine: string; queued: number; warming: number; running: number; rendered: number; hits: number; missing: number; failed: number; waitingForLimit: number; today: number; perDay: number; dayLimitUntil: string };
   };
 }

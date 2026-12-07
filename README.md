@@ -27,10 +27,14 @@ Manage Voices… › German: download Anna, Petra, Helena, Yannick, Markus, Vikt
 (Premium or Enhanced). The game picks them up automatically; `bun run check-keys` shows which
 speaker gets which voice. There are no Austrian voices on macOS; the Austrian touch is in the words.
 
-**Gemini voices without waiting:** Gemini allows only a few requests per minute. The server
-renders every line that comes up on any evening in the background at each start and keeps them in
-`cache/voices/` (cached lines cost nothing). To do it in advance and watch the progress:
-`bun run prerender` (about 145 lines, at most about $0.31 the first time).
+**Gemini voices:** Gemini makes at most 10 lines a minute and **100 lines a day** (Tier 1).
+Every line is kept in `cache/voices/` for good (restarts and code changes don't lose it; only a
+line whose text, mood or voice changes is made again), so the evening mostly plays from the
+cache. Run `bun run prerender` (server stopped) on the days before: it makes every likely line,
+up to the day's 100, and says what is still missing; run it again the next day. The server also
+fills the cache at every start, but leaves 40 of the day's lines for the game itself. There is no
+stand-in voice: a line Gemini cannot make in time stays on the TV with **Bitte laut vorlesen**,
+and someone reads it aloud. The tiny status line shows how many of today's lines are used.
 
 **Bible verses:** the Menge-Bibel (public domain). To use another translation, put the verses in
 `bible.local.json` (git ignores it), e.g. `{"inn": {"ref": "Lk 2,7", "text": "…"}}`.

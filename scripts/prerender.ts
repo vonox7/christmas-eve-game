@@ -1,32 +1,46 @@
 // Renders the voices of every line that is likely to come up on any evening (fixed texts and all
 // prepared stations) and waits until they are done. They stay in cache/voices/, so on the evening
-// itself almost every line plays instantly and Gemini's per-minute limit is no problem.
-// The server does the same in the background at every start; this script just shows progress.
+// itself almost every line plays instantly and Gemini's limits are no problem.
+// Gemini makes at most 100 lines a day (Tier 1), so this may take a few days: just run it again
+// the next day, everything made so far stays. The server does the same in the background at every
+// start, but keeps part of the day's allowance for the game.
 //   bun run prerender
 import { join } from "node:path";
 import { likelyLines } from "../server/app.ts";
 import { History } from "../server/history.ts";
 import { Voice } from "../server/voice.ts";
 
-const voice = new Voice();
+const port = Number(process.env.PORT ?? 3000);
+const serverUp = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(500) }).then(() => true, () => false);
+if (serverUp) {
+  console.log(`The game server is running (port ${port}) and already makes these voices in the background:\nits progress is in the tiny status line on the TV. Stop the server first to use the whole day's allowance here.`);
+  process.exit(1);
+}
+
+const voice = new Voice({ warmReserve: 0 });
 if (!voice.enabled) {
   console.log("No voice engine available (run: bun run check-keys).");
   process.exit(1);
 }
 const lines = likelyLines(new History(join(import.meta.dir, "..", "state", "history.json")));
-const chars = lines.reduce((a, l) => a + l.text.length, 0);
-console.log(`${voice.label}\n${lines.length} lines, ${chars} characters.`);
-if (voice.engine === "gemini") {
-  // About 13 characters per second of speech; $0.00225 per 10 s of audio (2026 price).
-  console.log(`At most about $${((chars / 13 / 10) * 0.00225).toFixed(2)} if nothing is cached yet (cached lines cost nothing).`);
-}
 voice.warm(lines);
+const missing = voice.warmLeft;
+const chars = lines.filter((l) => !voice.cached(l)).reduce((a, l) => a + l.text.length, 0);
+console.log(`${voice.label}\n${lines.length} likely lines, ${lines.length - missing} already made, ${missing} to go.`);
+if (voice.engine === "gemini" && missing) {
+  // About 13 characters per second of speech; $0.00225 per 10 s of audio (2026 price).
+  console.log(`At most about $${((chars / 13 / 10) * 0.00225).toFixed(2)} for the missing ones; ${voice.status().perDay} lines a day at most.`);
+}
 const started = Date.now();
 const timer = setInterval(() => {
   const s = voice.status();
-  console.log(`  ${Math.round((Date.now() - started) / 1000)}s: ${s.warming} waiting, ${s.running} rendering, ${s.rendered} made, ${s.failed} failed${s.waitingForLimit ? `, rate limit pause ${s.waitingForLimit}s` : ""}`);
+  console.log(`  ${Math.round((Date.now() - started) / 1000)}s: ${s.rendered} made, ${s.warming} waiting, ${s.today}/${s.perDay} today${s.failed ? `, ${s.failed} failed` : ""}${s.waitingForLimit ? `, per-minute pause ${s.waitingForLimit}s` : ""}`);
 }, 10000);
 await voice.idle(true);
 clearInterval(timer);
-console.log(`Done in ${Math.round((Date.now() - started) / 1000)}s: ${voice.stats.rendered} rendered, ${voice.stats.failed} failed, the rest was already cached.`);
-process.exit(voice.stats.failed ? 1 : 0);
+const s = voice.status();
+const left = voice.warmLeft;
+console.log(`Done after ${Math.round((Date.now() - started) / 1000)}s: ${s.rendered} made, ${s.failed} failed.`);
+if (left) console.log(`Gemini's daily limit is reached (${s.dayLimitUntil ? `until ${s.dayLimitUntil}` : "until midnight Pacific time"}): ${left} lines still missing. Run it again then; nothing made so far is lost.`);
+else console.log("All likely lines are ready.");
+process.exit(s.failed ? 1 : 0);

@@ -73,7 +73,7 @@ function renderStatus(s: ClientState) {
   const v = s.status?.voice;
   if (!v) return;
   const voice = v.engine === "off" ? "voice off"
-    : `voice ${v.engine}: ${v.queued} queued${v.warming ? `, ${v.warming} warm-up` : ""}${v.running ? `, ${v.running} rendering` : ""}, ${v.rendered} made, ${v.hits} cached${v.fallbacks ? `, ${v.fallbacks} Mac fallback` : ""}${v.failed ? `, ${v.failed} failed` : ""}${v.waitingForLimit ? `, rate limit ${v.waitingForLimit}s` : ""}`;
+    : `voice ${v.engine}: ${v.queued} queued${v.warming ? `, ${v.warming} warm-up` : ""}${v.running ? `, ${v.running} rendering` : ""}, ${v.rendered} made, ${v.hits} cached${v.missing ? `, ${v.missing} without voice` : ""}${v.failed ? `, ${v.failed} failed` : ""}${v.waitingForLimit ? `, rate limit ${v.waitingForLimit}s` : ""}${v.engine === "gemini" ? (v.dayLimitUntil ? `, day limit until ${v.dayLimitUntil} (read aloud)` : `, ${v.today}/${v.perDay} today`) : ""}`;
   const c = s.current;
   const what = c.kind === "task" ? `task ${c.control}${c.attempt ? ` try ${c.attempt}` : ""}` : c.kind === "listen" ? `listen${c.mic ? " (mic on)" : ""}` : c.kind;
   statusLine.textContent = [`step ${s.status.step}`, what, s.paused ? "PAUSED" : "", s.status.saved ? `saved ${s.status.saved}` : "", s.canUndo ? "U = undo" : "", `narrator ${s.status.narrator}`, voice].filter(Boolean).join(" · ");
@@ -339,7 +339,7 @@ function runEffects(c: Current) {
   doneCount = c.kind === "task" ? c.done.length : 0;
 
   const speakAndAck = async (text: string, voice: VoiceKind, who: string, mood = "") => {
-    await tts.speak(text, voice, who, mood);
+    if ((await tts.speak(text, voice, who, mood)) === "missing") await readAloud(text, id);
     if (effectsFor === id) net.send({ t: "spoken", stepId: id });
   };
 
@@ -357,6 +357,25 @@ function runEffects(c: Current) {
       void songRecording(c.songId).then((a) => { if (effectsFor === id) songAudio = a; else a?.pause(); });
       return;
   }
+}
+
+/** No voice for this line: someone reads it aloud. Waits a calm reading time (not while paused). */
+async function readAloud(text: string, id: string) {
+  const badge = $("#readaloud");
+  badge.hidden = false;
+  badge.dataset.id = id;
+  let left = 2500 + text.length * 75;
+  while (left > 0 && effectsFor === id) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (!S?.paused) left -= 200;
+  }
+  if (badge.dataset.id === id) badge.hidden = true;
+}
+
+/** R: the line once more (or the read-aloud hint again). */
+async function repeat(text: string, voice: VoiceKind, who: string) {
+  const id = effectsFor;
+  if ((await tts.speak(text, voice, who)) === "missing") await readAloud(text, id);
 }
 
 function startListening(id: string) {
@@ -393,9 +412,9 @@ document.addEventListener("keydown", (e) => {
     case " ": e.preventDefault(); net.send({ t: "pause" }); break;
     case "n": case "N": tts.cancel(); stopListening?.(); stopListening = null; net.send({ t: "skip" }); break;
     case "r": case "R":
-      if (c.kind === "say") void tts.speak(c.text, c.voice, c.who);
-      if (c.kind === "verse") void tts.speak(c.text, "narrator", "Erzähler");
-      if (c.kind === "blessing") void tts.speak(c.text, "gabriel", "Gabriel");
+      if (c.kind === "say") void repeat(c.text, c.voice, c.who);
+      if (c.kind === "verse") void repeat(c.text, "narrator", "Erzähler");
+      if (c.kind === "blessing") void repeat(c.text, "gabriel", "Gabriel");
       break;
     case "u": case "U":
       if (S.canUndo && confirm("Einen Schritt zurück? Die letzte Frage oder Aufgabe kommt noch einmal.")) { tts.cancel(); net.send({ t: "undo" }); }
