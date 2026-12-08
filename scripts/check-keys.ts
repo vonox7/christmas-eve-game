@@ -4,13 +4,21 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { likelyLines } from "../server/app.ts";
 import { MAC_PREFS, type MacRole, Voice } from "../server/voice.ts";
 
 let ok = true;
 
 // Voices
 const voice = new Voice({ dir: mkdtempSync(join(tmpdir(), "voice-check-")) });
-console.log(`Voices: ${voice.label}${voice.engine === "macos" ? " (set VOICE_ENGINE=gemini in .env for Gemini)" : ""}`);
+console.log(`Voices: ${voice.engine === "gemini" ? `Gemini (${voice.model})` : voice.label}${voice.engine === "macos" ? " (remove VOICE_ENGINE=macos from .env for Gemini's voices)" : ""}`);
+if (voice.engine === "gemini") {
+  // The lines that come with the game in voices/: these play without any key.
+  const shipped = new Voice({ apiKey: "" });
+  const lines = likelyLines();
+  const have = lines.filter((l) => shipped.cached(l)).length;
+  console.log(`${have === lines.length ? "✓" : "•"} Voices: ${have} of ${lines.length} story lines are in voices/${have < lines.length ? "; the others are shown on the TV to read aloud" : ""}.`);
+}
 if (voice.engine === "macos") {
   console.log(`  German voices on this Mac: ${voice.installed.join(", ") || "none"}`);
   for (const role of Object.keys(MAC_PREFS) as MacRole[]) {
@@ -24,9 +32,11 @@ if (voice.engine === "macos") {
     console.log("  Anna, Petra, Helena, Yannick, Markus, Viktor, Martin (Premium or Enhanced). Then run this again.");
   }
 }
-if (!voice.enabled) {
+if (voice.engine === "gemini" && !voice.canMake) {
+  console.log("  No GEMINI_API_KEY: fine for playing. Only to make missing lines (paid), add it to .env and run bun run prerender.");
+} else if (!voice.enabled) {
   ok = false;
-  console.log(voice.engine === "gemini" ? "✗ Voices: no GEMINI_API_KEY found. Add it to .env: GEMINI_API_KEY=..." : "✗ Voices: no German voice found on this Mac.");
+  console.log("✗ Voices: no German voice found on this Mac.");
 } else {
   // Two real lines with the game's own voices (narrator and Gabriel): if these work, all do.
   for (const line of [

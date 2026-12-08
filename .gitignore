@@ -3,8 +3,11 @@ node_modules/
 .env
 .env.*
 !.env.example
-# Rendered voices (re-rendered on demand) and saved evenings
+# Local leftovers and saved evenings. Gemini's voices (voices/*.webm) are in git, so nobody
+# needs a Gemini key to play; only the day's request count stays local.
 cache/
+voices/*.json
+voices/*.tmp
 stories/
 playthroughs/
 # Recorded with `bun run demo`

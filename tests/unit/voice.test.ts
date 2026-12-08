@@ -55,6 +55,31 @@ describe("voice renderer", () => {
     expect(await v.get({ text: "Hallo", kind: "narrator" })).toBeNull();
   });
 
+  test("without a key, plays the shipped lines and never asks Gemini", async () => {
+    // A friend's laptop: voices/ came with the game, there is no key.
+    const dir = tmp();
+    const api = fakeApi();
+    const maker = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir, fetch: api.fetch });
+    const shippedLine = { text: "Fürchtet euch nicht!", kind: "gabriel" as const, who: "Gabriel" };
+    expect(await maker.get(shippedLine)).toBeTruthy();
+    const calls = api.calls.length;
+
+    const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "", dir, fetch: api.fetch, liveWaitMs: 5000 });
+    expect(v.enabled).toBe(true);
+    expect(v.canMake).toBe(false);
+    expect(v.label).toContain("1 lines from voices/");
+    expect(await v.get(shippedLine)).toBe(maker.file(maker.key(shippedLine)));
+    // A missing line is read aloud at once, without waiting for a voice that cannot come.
+    const started = Date.now();
+    expect(await v.get({ text: "Diese Zeile fehlt.", kind: "narrator" })).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
+    v.ahead([{ text: "Noch eine fehlt.", kind: "narrator" }]);
+    v.warm([{ text: "Und noch eine.", kind: "narrator" }]);
+    await v.idle(true);
+    expect(api.calls.length).toBe(calls);
+    expect(v.stats.missing).toBe(1);
+  });
+
   test("sends the documented request and caches the result", async () => {
     const api = fakeApi();
     const v = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch });

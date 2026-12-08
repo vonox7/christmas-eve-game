@@ -1,5 +1,5 @@
 // Renders the voices of every line the story can speak (all branches, both gender forms) and
-// waits until they are done. They stay in cache/voices/ (Opus, made with ffmpeg), so on the evening
+// waits until they are done. They stay in voices/ (Opus, made with ffmpeg, kept in git), so on the evening
 // itself almost every line plays instantly and Gemini's limits are no problem.
 // Gemini makes at most 100 lines a day (Tier 1), so this may take a few days: just run it again
 // the next day, everything made so far stays. The server does the same in the background at every
@@ -16,8 +16,8 @@ if (serverUp) {
 }
 
 const voice = new Voice({ warmReserve: 0 });
-if (!voice.enabled) {
-  console.log("No voice engine available (run: bun run check-keys).");
+if (!voice.canMake) {
+  console.log(voice.engine === "gemini" ? "Making voices needs GEMINI_API_KEY in .env (paid). Without it the game plays the lines in voices/." : "No voice engine available (run: bun run check-keys).");
   process.exit(1);
 }
 if (voice.engine === "gemini" && !Bun.which("ffmpeg")) {

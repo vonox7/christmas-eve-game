@@ -1,11 +1,13 @@
-// Voices for the TV, rendered on the laptop server and cached on disk. Two engines:
-//   macos  (default, free, offline): the Mac's own German voices via the built-in `say` command.
+// Voices for the TV. Two engines:
+//   gemini (default): Gemini text-to-speech with per-line moods. The story's lines come with the
+//          game in voices/ (Opus), so playing needs no key. With GEMINI_API_KEY (paid) the
+//          missing lines are made too; without it, a missing line is shown to read aloud.
+//   macos  (VOICE_ENGINE=macos, free, offline): the Mac's own German voices via `say`.
 //          Free "Premium"/"Enhanced" voices sound much better; they are downloaded once in
 //          System Settings > Accessibility > Read & Speak (bun run check-keys says which).
-//   gemini (VOICE_ENGINE=gemini, paid): Gemini text-to-speech with per-line moods.
 // Upcoming lines are rendered ahead in the background, so most lines play instantly.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Voice as VoiceKind } from "./engine/types.ts";
@@ -221,7 +223,10 @@ function audioFrom(json: any): string | undefined {
 
 export class Voice {
   readonly engine: Engine;
+  /** Voices can be played: Gemini's shipped lines, or Mac voices. */
   readonly enabled: boolean;
+  /** New lines can be made: Gemini with a key, or Mac voices. Without it only shipped lines play. */
+  readonly canMake: boolean;
   readonly model: string;
   /** What the startup line and the /voices page show. */
   readonly label: string;
@@ -241,26 +246,29 @@ export class Voice {
 
   constructor(private o: VoiceOptions = {}) {
     const env = process.env.VOICE_ENGINE;
-    this.engine = o.engine ?? (env === "gemini" || env === "off" ? env : "macos");
+    this.engine = o.engine ?? (env === "macos" || env === "off" ? env : "gemini");
     this.model = o.model ?? process.env.GEMINI_TTS_MODEL ?? "gemini-3.8-flash-tts";
+    // Gemini's voices come with the game (voices/, in git): they cost money and the daily limit.
+    // Mac voices are quick to make again, so they go to a temporary folder macOS clears by itself.
+    this.dir = o.dir ?? (this.engine === "gemini" ? join(import.meta.dir, "..", "voices") : join(tmpdir(), "reise-nach-bethlehem-voices"));
+    this.fetch = o.fetch ?? fetch;
+    mkdirSync(this.dir, { recursive: true });
     if (this.engine === "off") {
-      this.enabled = false;
+      this.enabled = this.canMake = false;
       this.label = "off";
     } else if (this.engine === "macos") {
       this.installed = o.macVoices ?? macVoices();
-      this.enabled = this.installed.length > 0;
+      this.enabled = this.canMake = this.installed.length > 0;
       this.label = "macOS voices (free, offline)";
     } else {
       const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
-      this.enabled = !!key;
       this.o.apiKey = key;
-      this.label = `Gemini (${this.model}), a line without voice is shown to read aloud`;
+      this.canMake = !!key;
+      this.enabled = this.canMake || this.shipped() > 0;
+      this.label = this.canMake
+        ? `Gemini (${this.model}), a line without voice is shown to read aloud`
+        : `Gemini, ${this.shipped()} lines from voices/ (no GEMINI_API_KEY: a missing line is shown to read aloud)`;
     }
-    // Only Gemini's voices are worth keeping (they cost money and the daily limit). Mac voices are
-    // quick to make again, so they go to a temporary folder that macOS clears by itself.
-    this.dir = o.dir ?? (this.engine === "gemini" ? join(import.meta.dir, "..", "cache", "voices") : join(tmpdir(), "reise-nach-bethlehem-voices"));
-    this.fetch = o.fetch ?? fetch;
-    mkdirSync(this.dir, { recursive: true });
   }
 
   key(line: Line): string {
@@ -284,6 +292,11 @@ export class Voice {
 
   file(key: string) {
     return join(this.dir, `${key}.${this.ext}`);
+  }
+
+  /** How many voices are on disk. */
+  shipped() {
+    return readdirSync(this.dir).filter((f) => f.endsWith(`.${this.ext}`)).length;
   }
 
   /** Whether a line's voice is already on disk. */
@@ -324,7 +337,7 @@ export class Voice {
   }
 
   private enqueue(lines: Line[], into: { line: Line; key: string }[]) {
-    if (!this.enabled) return;
+    if (!this.canMake) return;
     for (const line of lines) {
       if (!clean(line.text)) continue;
       const key = this.key(line);
@@ -400,7 +413,7 @@ export class Voice {
   }
 
   private render(line: Line, key: string, need: Need): Promise<string | null> {
-    if (!this.enabled) return Promise.resolve(null);
+    if (!this.canMake) return Promise.resolve(null);
     const existing = this.inflight.get(key);
     if (existing) return existing;
     const job = (this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, need)).finally(() => this.inflight.delete(key));
