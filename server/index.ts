@@ -16,7 +16,6 @@ const app = createApp({
 
 const tv = `http://localhost:${app.server.port}/tv`;
 console.log(`Die Reise nach Bethlehem: ${tv}${env.BOTS ? ` (practice, ${env.BOTS} bots)` : ""}`);
-if (app.voice.canMake && !Bun.which("ffmpeg")) console.log("ffmpeg is missing: no new Gemini voices can be saved.");
 
 /** Chrome on this computer, as a command that opens a URL; undefined if it is not found. */
 function chrome(): string[] | undefined {

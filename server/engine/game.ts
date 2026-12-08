@@ -14,9 +14,9 @@ import { MOODS } from "../content/moods.ts";
 import type { History } from "../history.ts";
 import { BLESSINGS, GRAPH, giftLine, revealLine, SCENES, START } from "../story/index.ts";
 import { ITEMS, ITEMS_EACH, itemById } from "../story/items.ts";
-import { apply, candidates, markFor, markWhy, nodeLines, openOptions, resolve, rollResult, rollSetup, startState, targets, type Graph, type RollSetup } from "../story/rules.ts";
+import { apply, candidates, markFor, markWhy, openOptions, resolve, rollResult, rollSetup, startState, type Graph, type RollSetup } from "../story/rules.ts";
 import type { ItemId, Line, Option, Outcome, StoryNode, StoryState } from "../story/types.ts";
-import { isSimple, type Current, type Herd, type Keepsake, type Player, type RollInfo, type SpokenLine, type TaskSpec, type TaskView, type Voice } from "./types.ts";
+import { isSimple, type Current, type Herd, type Keepsake, type Player, type RollInfo, type TaskSpec, type TaskView, type Voice } from "./types.ts";
 import { capitalize, pick, shuffle, speechMs, type Clock, type Rng } from "./util.ts";
 
 /** One finished step: kind, result, random state afterwards. */
@@ -50,8 +50,6 @@ export interface GameOptions {
   /** After each finished step (the app saves the game here). */
   onStep?: (game: Game) => void;
   onLog?: (line: string) => void;
-  /** Lines that will probably be read aloud soon (voices are rendered ahead). */
-  onUpcoming?: (lines: SpokenLine[]) => void;
 }
 
 /** Rough human time per interaction, used to estimate how long a real evening takes. */
@@ -240,8 +238,6 @@ export class Game {
     });
     this.phase = "traits";
     this.current = { kind: "traits" };
-    // The beginning of the story is the same every evening: its voices can be made now.
-    this.announceAhead(this.opts.start ?? START, 6);
     this.changed();
   }
 
@@ -260,8 +256,6 @@ export class Game {
         if (free.length) o.hand = [...o.hand, pick(this.rng, free)];
       }
     }
-    this.announce([{ text: revealLine(p.roleId, p.traitId), kind: "gabriel", who: "Gabriel", mood: MOODS.introduction },
-      { text: BLESSINGS[p.traitId as keyof typeof BLESSINGS], kind: "gabriel", who: "Gabriel", mood: MOODS.blessing }]);
     this.changed();
   }
 
@@ -277,7 +271,6 @@ export class Game {
       if (this.players.some((o) => o.id !== p.id && o.packed.includes(item.id))) throw new Error("Das hat schon jemand eingepackt.");
       // A full bag: the new thing replaces the oldest one.
       p.packed = [...p.packed.slice(Math.max(0, p.packed.length - ITEMS_EACH + 1)), item.id];
-      this.announce([{ text: giftLine(item.id), kind: "narrator", who: "Erzähler", mood: MOODS.gift }]);
     }
     p.items = [...p.packed];
     this.changed();
@@ -308,7 +301,6 @@ export class Game {
       const n: StoryNode | undefined = this.graph[id];
       if (!n) { this.stats.errors.push(`missing node ${id}`); break; }
       this.stats.path.push(id);
-      this.announceAhead(id, 3);
       const outcome = await this.play(n);
       const step = apply(n, this.story, outcome);
       this.story = step.state;
@@ -506,7 +498,6 @@ export class Game {
   private async gifts(): Promise<Outcome> {
     const own: Record<string, string[]> = {};
     for (const m of this.story.members) own[m.id] = [...m.items.map((i) => `${itemById(i)?.icon ?? ""} ${itemById(i)?.name ?? i}`.trim()), "🎵 Ein Lied"];
-    this.announce(this.story.members.flatMap((m) => [...m.items, ""].map((i) => ({ text: giftLine(i as ItemId | ""), kind: "narrator" as Voice, who: "Erzähler", mood: MOODS.gift }))));
     const v = await this.task({ control: "gift", prompt: "Was schenkst du dem Kind?", own, assignees: this.allIds() });
     const gifts: Record<string, ItemId | ""> = {};
     for (const m of this.story.members) gifts[m.id] = m.items[Number(v.result!.values?.[m.id] ?? 0)] ?? "";
@@ -964,36 +955,6 @@ export class Game {
       if (p) p.items = [...m.items];
     }
     while (this.logged < this.story.log.length) this.addLog(this.story.log[this.logged++]);
-  }
-
-  /** Tells the voice renderer what is coming: the lines of the next few nodes, every branch. */
-  private announceAhead(from: string, depth: number) {
-    if (!this.opts.onUpcoming || this.replaying || this.dead) return;
-    const out: SpokenLine[] = [];
-    const seen = new Set<string>();
-    let level = [from];
-    for (let d = 0; d < depth && level.length; d++) {
-      const nextLevel: string[] = [];
-      for (const id of level) {
-        const n = this.graph[id];
-        if (!n || seen.has(id)) continue;
-        seen.add(id);
-        for (const l of nodeLines(n)) out.push({ text: resolve(l.text, this.story), kind: l.voice, who: l.who, mood: l.mood });
-        if (n.kind === "challenge") {
-          const c = CHALLENGES[n.challenge] as { intro?: string; fail: string[]; rescue: string; success: string[] };
-          for (const t of [c.intro, ...c.success, ...c.fail, c.rescue]) if (t) out.push({ text: t, kind: "gabriel", who: "Gabriel", mood: t === c.intro ? undefined : MOODS.result });
-        }
-        nextLevel.push(...targets(n));
-      }
-      level = nextLevel;
-    }
-    this.announce(out.filter((l) => l.kind !== "player"));
-  }
-
-  announce(lines: SpokenLine[]) {
-    if (!this.opts.onUpcoming || this.replaying || this.dead) return;
-    const ready = lines.map((l) => ({ ...l, text: (l.text ?? "").trim() })).filter((l) => l.text && !/\{[A-Za-z_]+\}/.test(l.text));
-    if (ready.length) this.opts.onUpcoming(ready);
   }
 
   /** The keepsake: what happened in each chapter, and what everyone gave the child. */

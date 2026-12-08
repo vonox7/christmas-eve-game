@@ -6,9 +6,8 @@ import "@fontsource-variable/literata";
 import "@fontsource-variable/literata/wght-italic.css";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
-import { chime, initAudio, songRecording, tts, type VoiceKind } from "./audio.ts";
+import { chime, initAudio, songRecording, tts } from "./audio.ts";
 import { Diorama } from "./diorama.ts";
-import { MOODS } from "../server/content/moods.ts";
 import { DEMO, runDemo } from "./demo.ts";
 import { connect, cubeHtml, esc, medallion, type Connection, ROLE_COLORS } from "./net.ts";
 import { donkeyIcon, herdField, sheepFlock } from "./scene.ts";
@@ -43,7 +42,6 @@ $("#unlock-btn").addEventListener("click", () => {
 // ------------------------------------------------------------------ state
 function onState(s: ClientState) {
   S = s;
-  tts.server = s.voice;
   P = Object.fromEntries(s.players.map((p) => [p.id, p]));
   void diorama.setScene(s.phase === "lobby" || s.phase === "traits" ? "lobby" : s.chapter?.scene ?? "lobby");
   document.body.classList.toggle("title-shown", s.current.kind === "title");
@@ -67,10 +65,9 @@ const stepId = (c: Current) => ("id" in c ? c.id : c.kind);
 
 // ------------------------------------------------------------------ status line (for the operator only)
 function renderStatus(s: ClientState) {
-  const v = s.status?.voice;
-  if (!v) return;
-  const voice = v.engine === "off" ? "voice off"
-    : `voice ${v.engine}: ${v.queued} queued${v.warming ? `, ${v.warming} warm-up` : ""}${v.running ? `, ${v.running} rendering` : ""}, ${v.rendered} made, ${v.hits} cached${v.missing ? `, ${v.missing} without voice` : ""}${v.failed ? `, ${v.failed} failed` : ""}${v.waitingForLimit ? `, rate limit ${v.waitingForLimit}s` : ""}${v.engine === "gemini" ? (v.dayLimitUntil ? `, day limit until ${v.dayLimitUntil} (read aloud)` : `, ${v.today}/${v.perDay} today`) : ""}`;
+  if (!s.status) return;
+  const v = s.status.voice;
+  const voice = !v ? "voice off" : `${v.hits} voiced${v.missing ? `, ${v.missing} read aloud` : ""}`;
   const c = s.current;
   const what = c.kind === "task" ? `task ${c.control}${c.attempt ? ` try ${c.attempt}` : ""}` : c.kind;
   statusLine.textContent = [`step ${s.status.step}`, s.status.node, what, s.paused ? "PAUSED" : "", s.status.saved ? `saved ${s.status.saved}` : "", s.canUndo ? "U = undo" : "", voice].filter(Boolean).join(" · ");
@@ -432,8 +429,9 @@ function runEffects(c: Current) {
   doneCount = c.kind === "task" ? c.done.length : 0;
 
   /** Speak; without a voice, ask to read it aloud and wait for Weiter (no timer). */
-  const speak = async (text: string, voice: VoiceKind, who: string, mood = "") => {
-    const r = await tts.speak(text, voice, who, mood);
+  const audio = S?.audio ?? null;
+  const speak = async () => {
+    const r = await tts.speak(audio);
     if (effectsFor !== id) return;
     if (r === "played") net.send({ t: "spoken", stepId: id });
     else if (r === "missing") net.send({ t: "readaloud", stepId: id });
@@ -443,10 +441,9 @@ function runEffects(c: Current) {
     case "say":
       // A player's own sentence: they read it themselves.
       if (c.voice === "player") { chime("turn"); return; }
-      return void speak(c.text, c.voice, c.who, c.mood);
-    case "verse": return void speak(c.text, "narrator", "Erzähler", MOODS.verse);
-    case "blessing": return void speak(c.text, "gabriel", "Gabriel", MOODS.blessing);
-    case "title": return void tts.speak(`${c.title}.`, "narrator", "Erzähler", MOODS.title);
+      return void speak();
+    case "verse": case "blessing": return void speak();
+    case "title": return void tts.speak(audio);
     case "turn": return chime("turn");
     case "dice":
       if (c.item) return chime("good");
@@ -460,9 +457,9 @@ function runEffects(c: Current) {
 }
 
 /** R: the line once more. */
-async function repeat(text: string, voice: VoiceKind, who: string) {
+async function repeat() {
   const id = effectsFor;
-  if ((await tts.speak(text, voice, who)) === "missing" && effectsFor === id) net.send({ t: "readaloud", stepId: id });
+  if ((await tts.speak(S?.audio ?? null)) === "missing" && effectsFor === id) net.send({ t: "readaloud", stepId: id });
 }
 
 // ------------------------------------------------------------------ keyboard and buttons
@@ -473,9 +470,7 @@ document.addEventListener("keydown", (e) => {
     case " ": e.preventDefault(); net.send({ t: "pause" }); break;
     case "n": case "N": tts.cancel(); net.send({ t: "skip" }); break;
     case "r": case "R":
-      if (c.kind === "say" && c.voice !== "player") void repeat(c.text, c.voice, c.who);
-      if (c.kind === "verse") void repeat(c.text, "narrator", "Erzähler");
-      if (c.kind === "blessing") void repeat(c.text, "gabriel", "Gabriel");
+      if ((c.kind === "say" && c.voice !== "player") || c.kind === "verse" || c.kind === "blessing") void repeat();
       break;
     case "u": case "U":
       if (S.canUndo && confirm("Einen Schritt zurück? Die letzte Frage oder Aufgabe kommt noch einmal.")) { tts.cancel(); net.send({ t: "undo" }); }

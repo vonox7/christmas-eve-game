@@ -10,7 +10,7 @@ import { CHALLENGES } from "./content/challenges.ts";
 import { MOODS } from "./content/moods.ts";
 import { Bots } from "./engine/bots.ts";
 import { Game, type Snapshot } from "./engine/game.ts";
-import { isSimple, type SpokenLine } from "./engine/types.ts";
+import { isSimple, type Current, type SpokenLine } from "./engine/types.ts";
 import { History } from "./history.ts";
 import { makeClock, seededRng } from "./engine/util.ts";
 import { BLESSINGS, giftLine, NODES, revealLine } from "./story/index.ts";
@@ -20,7 +20,6 @@ import type { Gendered, TraitId } from "./story/types.ts";
 import { storyPage, type StoryData } from "./story-page.ts";
 import { HOME, publicFile } from "./paths.ts";
 import { Voice } from "./voice.ts";
-import type { Voice as VoiceKind } from "./engine/types.ts";
 import tvPage from "../client/tv.html";
 import phonePage from "../client/phone.html";
 
@@ -37,21 +36,18 @@ export interface AppOptions {
   quiet?: boolean;
   /** Bun dev mode for the pages (hot reload). */
   dev?: boolean;
-  /** Text-to-speech renderer (tests inject one with a fake API). */
+  /** The voices the TV plays (tests and the demo turn them off). */
   voice?: Voice;
   /**
    * Folder for the saved game and the history (state/). Without it nothing is saved
    * (tests, demo). With it, a restarted server continues where the game stopped, paused.
    */
   stateDir?: string;
-  /** Render the voices of all story lines in the background at start (default: with stateDir). */
-  warmVoices?: boolean;
 }
 
 /** What is saved to state/game.json after every step. */
 interface SaveFile { v: 2; seed: number; tokens: [string, string][]; game: Snapshot; savedAt: string }
 
-const KINDS: VoiceKind[] = ["narrator", "gabriel", "character", "player"];
 
 type Client = { kind: "tv" | "phone"; token?: string; playerId?: string };
 
@@ -66,10 +62,19 @@ function forms(t: Gendered): string[] {
   return [...out];
 }
 
+/** The line the TV speaks for a step (the same text and mood as in likelyLines), if any. */
+export function spokenLine(c: Current): SpokenLine | null {
+  if (c.kind === "say") return c.voice === "player" ? null : { text: c.text, kind: c.voice, who: c.who, mood: c.mood };
+  if (c.kind === "verse") return { text: c.text, kind: "narrator", who: "Erzähler", mood: MOODS.verse };
+  if (c.kind === "blessing") return { text: c.text, kind: "gabriel", who: "Gabriel", mood: MOODS.blessing };
+  if (c.kind === "title") return { text: `${c.title}.`, kind: "narrator", who: "Erzähler", mood: MOODS.title };
+  return null;
+}
+
 /**
- * Every line the TV can speak, in story order: the beginning first, so with Gemini's daily
- * limit the first days cover the start of the evening. Introductions (13 cards × 7 roles) come
- * last; the ones of the evening's party are made as soon as the cards are picked.
+ * Every line the TV can speak (what `bun run prerender` makes), in story order: the beginning
+ * first, so with Gemini's daily limit the first days cover the start of the evening.
+ * Introductions (13 cards × 7 roles) come last.
  */
 export function likelyLines(): SpokenLine[] {
   const out: SpokenLine[] = [];
@@ -145,7 +150,6 @@ export function createApp(o: AppOptions = {}) {
         if (g.phase === "traits") queueMicrotask(maybeRun);
       },
       onStep: () => save(),
-      onUpcoming: (lines) => voice.ahead(lines),
     });
     bots = new Bots(game, { rng: seededRng(seed * 3), autoSong: o.fakeTv });
     running = undefined;
@@ -248,14 +252,24 @@ export function createApp(o: AppOptions = {}) {
       canStart: startProblem(),
       canUndo: game.canUndo,
       keepsake: game.keepsake ?? null,
-      voice: voice.enabled,
+      audio: audioFor(game.current),
       address: `http://${lanAddress()}:${server.port}`,
       error: lastError,
       status: {
         step: game.steps, phase: game.phase, current: game.current.kind, saved: savedAt ? savedAt.slice(11, 19) : "",
-        node: game.stats.path.at(-1) ?? "", voice: voice.status(),
+        node: game.stats.path.at(-1) ?? "", voice: voice.enabled ? { hits: voice.stats.hits, missing: voice.stats.missing } : null,
       },
     };
+  }
+
+  /** The voice of the current step for the TV (null: read it aloud), looked up once per step. */
+  let audioStep: Current | undefined;
+  let audioUrl: string | null = null;
+  function audioFor(c: Current): string | null {
+    if (c === audioStep) return audioUrl;
+    audioStep = c;
+    const line = spokenLine(c);
+    return (audioUrl = line ? voice.url(line) : null);
   }
 
   /** Why the TV cannot start yet; roles still missing are handed out at the start. */
@@ -384,29 +398,22 @@ export function createApp(o: AppOptions = {}) {
     routes: {
       "/": phonePage,
       "/tv": tvPage,
-      // The TV asks for each line's audio here; cached lines come straight from disk.
-      "/speak": async (req: Request) => {
-        const q = new URL(req.url).searchParams;
-        const kind = KINDS.includes(q.get("kind") as VoiceKind) ? (q.get("kind") as VoiceKind) : "narrator";
-        const text = q.get("text") ?? "";
-        if (!voice.enabled) return new Response("No voice engine available (run: bun run check-keys).", { status: 503 });
-        if (!text.trim()) return new Response("No text.", { status: 400 });
-        const file = await voice.get({ text, kind, who: q.get("who") ?? "", mood: q.get("mood") ?? undefined });
-        return file ? new Response(Bun.file(file), { headers: { "content-type": file.endsWith(".webm") ? "audio/webm" : "audio/wav", "cache-control": "max-age=86400" } }) : new Response("Voice not available.", { status: 502 });
-      },
       "/story": () => {
         if (!game.keepsake) return new Response("Die Geschichte entsteht gerade noch.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
         return new Response(storyPage(storyData(game)), { headers: { "content-type": "text/html; charset=utf-8" } });
       },
     },
-    // WebSocket and optional music (public/music/).
+    // WebSocket, voices (public/voices/), emoji and optional music.
     async fetch(req, srv) {
       if (new URL(req.url).pathname === "/ws") {
         return srv.upgrade(req, { data: { kind: "phone" } }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
-      const at = publicFile(decodeURIComponent(new URL(req.url).pathname));
+      const path = decodeURIComponent(new URL(req.url).pathname);
+      const voiceFile = voice.fileFor(path);
+      const at = voiceFile ?? publicFile(path);
       const file = at ? Bun.file(at) : null;
-      return file && (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
+      if (!file || !(await file.exists())) return new Response("Not found", { status: 404 });
+      return voiceFile ? new Response(file, { headers: { "content-type": "audio/webm" } }) : new Response(file);
     },
     websocket: {
       open(ws) { sockets.add(ws); },
@@ -423,13 +430,6 @@ export function createApp(o: AppOptions = {}) {
   });
 
   if (!resume()) newGame();
-  if (o.warmVoices ?? !!o.stateDir) voice.warm(likelyLines());
-  // The status line shows the voice renderer's progress, which changes without game changes.
-  let lastStatus = "";
-  const statusTimer = setInterval(() => {
-    const s = JSON.stringify(voice.status());
-    if (s !== lastStatus) { lastStatus = s; schedule(); }
-  }, 2000);
   return {
     server,
     get game() { return game; },
@@ -438,6 +438,6 @@ export function createApp(o: AppOptions = {}) {
     undo,
     /** How many TV pages are connected. */
     tvCount,
-    stop: () => { clearInterval(statusTimer); game.dispose(); server.stop(true); },
+    stop: () => { game.dispose(); server.stop(true); },
   };
 }

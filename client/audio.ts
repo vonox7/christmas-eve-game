@@ -1,27 +1,22 @@
 // Voice and sound on the TV laptop (Chrome): the server's rendered voices and small chimes.
 
-export type VoiceKind = "narrator" | "gabriel" | "character" | "player";
-
 // ------------------------------------------------------------------ text to speech
-// Only the natural voices rendered on the server. No system voice: if a line has no voice
-// (Gemini too slow or today's allowance used up), the TV asks someone to read it aloud.
+// Only the voices in public/voices/ (the server says which file belongs to the step). No system
+// voice: if a line has no voice yet, the TV asks someone to read it aloud.
 let speakToken = {};
 let current: HTMLAudioElement | null = null;
-let serverVoice = true;
 
 export type Spoken = "played" | "missing" | "cancelled";
 
 export const tts = {
   rate: 1,
-  /** Whether the server has a voice engine at all (set from the server state). */
-  set server(on: boolean) { serverVoice = on; },
-  /** Plays a line's voice from the laptop server (usually cached ahead of time). */
-  async speak(text: string, kind: VoiceKind = "narrator", who = "", mood = ""): Promise<Spoken> {
+  /** Plays a voice file (/voices/<key>.webm); null or a failed file is "missing". */
+  async speak(url: string | null): Promise<Spoken> {
     this.cancel();
     const token = (speakToken = {});
-    if (!serverVoice) return "missing";
+    if (!url) return "missing";
     const played = await new Promise<boolean>((resolve) => {
-      const a = new Audio(`/speak?${new URLSearchParams({ kind, who, text, ...(mood ? { mood } : {}) })}`);
+      const a = new Audio(url);
       current = a;
       a.playbackRate = this.rate;
       a.onended = () => resolve(true);

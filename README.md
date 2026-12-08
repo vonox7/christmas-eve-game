@@ -70,7 +70,8 @@ where it stopped, paused.
 - **Phones** (except Mama's and Papa's) have a small **⋯** menu: *Pause* and *Einen Schritt zurück*
   (the last question is asked again).
 - **Starting over**: pause, then **Neues Spiel beginnen** on the TV throws the saved game away.
-- A tiny grey **status line** at the bottom left of the TV shows what the game and the voices are doing.
+- A tiny grey **status line** at the bottom left of the TV shows the game's step and how many lines
+  were played with a voice or read aloud.
 
 Keyboard on the computer:
 
@@ -106,9 +107,9 @@ binary (about 100 MB, mostly the Bun runtime) that runs without Bun or the sourc
 the TV page opens in Chrome. Saved games (`state/`) and keepsake stories (`stories/`) go into the
 folder next to it. The binary only plays the voices built into it; it never makes new ones.
 `bun run build --all` makes one each for Mac (Apple chips), Windows and Linux.
-Every push to `main` does that on GitHub (`.github/workflows/release.yml`, on a Mac runner so the Mac
-file gets signed): tests, build, and the files of the one release `latest` are replaced, titled
-with the build time.
+The binary never reads a `.env` or `bunfig.toml` from the folder it starts in. Every push to `main`
+does that on GitHub (`.github/workflows/release.yml`, on a Mac runner so the Mac file gets signed):
+tests, build, and the files of the one release `latest` are replaced, titled with the build time.
 
 ### Ground rules
 
@@ -127,7 +128,7 @@ with the build time.
 ### How it fits together
 
 - `server/index.ts` starts everything and opens the TV page in Chrome (not when a TV page reconnects
-  after a restart); `server/app.ts` is the HTTP and WebSocket server (TV, phones, `/speak` for voices,
+  after a restart); `server/app.ts` is the HTTP and WebSocket server (TV, phones, `/voices/` and the other files in `public/`,
   `/story`) and lists every line the story can say (`likelyLines()`).
 - `server/engine/game.ts` runs the evening step by step (say, show, task, roll, song, …). Every step
   goes into a journal, which makes saving, resuming, pause and undo work. `bots.ts` plays for missing
@@ -153,7 +154,7 @@ with the build time.
 ### Voices
 
 The narrator, Gabriel and the characters speak with Gemini's German text-to-speech, with a mood per
-line. Every line is made once in advance and kept in `voices/<sha1>.webm` (Opus, 40 kbit/s: a tenth
+line. Every line is made once in advance and kept in `public/voices/<sha1>.webm` (Opus, 40 kbit/s: a tenth
 of a WAV, hardly different to listen to). The hash covers model, voice, style and text: change any of
 them and the line needs making again. If a line has no voice, the TV shows **Bitte laut vorlesen**;
 someone reads it aloud and taps **Weiter** (or Enter). There is no stand-in voice on purpose.
@@ -162,13 +163,14 @@ Making missing lines (after changing the story's texts, with the owner's OK):
 
 1. `cp .env.example .env` and add `GEMINI_API_KEY` (paid; the whole story costs well under a dollar).
 2. Install ffmpeg (on a Mac: `brew install ffmpeg`); it turns Gemini's WAVs into Opus.
-3. Stop the server, then `bun run prerender`. It makes every line the story can say, up to Gemini's
-   limit of 100 a day (Tier 1, 10 a minute), and says what is still missing. Run it again the next
-   day until nothing is missing. `bun run check-keys` shows how many lines are there.
-4. Commit the new files in `voices/`.
+3. `bun run prerender`. It makes every line the story can say, up to Gemini's daily limit (Tier 1:
+   100 a day, 10 a minute), and says what is still missing. Run it again the next day until nothing
+   is missing. `bun run check-keys` shows how many lines are there.
+4. Commit the new files in `public/voices/`.
 
-With a key, the server also makes missing lines in the background at every start, but keeps 40 of
-the day's requests for the game itself. The day's count is in `voices/gemini-usage.json` (not in git).
+Only `prerender` makes voices; the game itself never calls Gemini, key or not. Nothing about
+Gemini's limits is counted or kept: `prerender` stays under the per-minute limit, pauses when
+Gemini says "too fast", and stops when Gemini says the day's allowance is used up.
 
 ### Changing the story
 
@@ -183,13 +185,13 @@ the day's requests for the game itself. The day's count is in `voices/gemini-usa
 
 | Path | What | In git |
 | --- | --- | --- |
-| `voices/` | Gemini voice lines (Opus) | yes (`gemini-usage.json` no) |
+| `public/voices/` | Gemini voice lines (Opus); the TV loads the one the server names per step | yes |
 | `public/emoji/` | Emoji pictures, made by `bun run emoji` | yes |
 | `state/` | Saved game and `history.json` (bots: `state/practice/`) | no |
 | `stories/` | Keepsake story of every finished evening (HTML and JSON) | no |
 | `.env` | Settings and keys (see `.env.example`) | no |
 
-Settings (`.env` or the environment): `GEMINI_API_KEY`, `GEMINI_RPM`, `GEMINI_RPD`,
+Settings (`.env` or the environment): `GEMINI_API_KEY`, `GEMINI_RPM`,
 `GEMINI_TTS_MODEL`, `VOICE_ENGINE=off` (no voices), `PORT` (3000), `NO_BROWSER` (don't open Chrome).
 For practice runs: `BOTS` (bots filling seats), `FAKE_TV`, `FAST` (quicker timers), `DEV` (rebuilds
 the pages on change).

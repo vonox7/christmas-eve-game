@@ -1,9 +1,9 @@
 // End to end over the real server: HTTP pages, WebSocket protocol, a scripted TV (acks speech,
 // finishes songs), two human phones (one of them "Mama"), two bots, and a phone that reconnects.
 import { afterAll, describe, expect, test } from "bun:test";
-import { createApp } from "../../server/app.ts";
-import { toWav, Voice } from "../../server/voice.ts";
-import { mkdtempSync } from "node:fs";
+import { createApp, likelyLines } from "../../server/app.ts";
+import { Voice, voiceKey } from "../../server/voice.ts";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ClientState } from "../../client/types.ts";
@@ -93,27 +93,23 @@ function phoneBrain(c: Client, s: ClientState) {
 }
 
 /** What the TV page does: read aloud (instantly, as if the voice played), finish songs. */
-const heard: { text: string; voice: string; who: string; mood?: string }[] = [];
+const heard: { kind: string; voice?: string; audio: string | null }[] = [];
 function tvBrain(c: Client, s: ClientState) {
   const cur = s.current;
   if (!("id" in cur)) return;
   c.once(cur.id, () => {
-    if (cur.kind === "say") heard.push({ text: cur.text, voice: cur.voice, who: cur.who, mood: cur.mood });
+    if (cur.kind === "say" || cur.kind === "verse" || cur.kind === "blessing" || cur.kind === "title") heard.push({ kind: cur.kind, voice: "voice" in cur ? cur.voice : undefined, audio: s.audio });
     if (cur.kind === "say" || cur.kind === "verse" || cur.kind === "blessing") setTimeout(() => c.send({ t: "spoken", stepId: cur.id }), 2);
     if (cur.kind === "song") setTimeout(() => c.send({ t: "song-end", stepId: cur.id }), 5);
   });
 }
 
-/** Stands in for the Gemini API: answers every request with a tiny WAV. */
-let ttsCalls = 0;
-const fakeGemini = (async () => {
-  ttsCalls++;
-  await Bun.sleep(2);
-  return Response.json({ steps: [{ type: "model_output", content: [{ type: "audio", data: Buffer.from(toWav(new Uint8Array(480))).toString("base64") }] }] });
-}) as unknown as typeof fetch;
-
 describe("server end to end", () => {
-  const voice = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
+  // A voices folder as `bun run prerender` leaves it: a (stand-in) file for every line it makes.
+  const voiceDir = mkdtempSync(join(tmpdir(), "voices-"));
+  for (const line of likelyLines()) writeFileSync(join(voiceDir, `${voiceKey(line)}.webm`), "voice");
+  const voice = new Voice({ engine: "gemini", dir: voiceDir });
+  const voices = readdirSync(voiceDir).length;
   const app = createApp({
     port: 0, scale: 0.002, bots: 2, seed: 42, saveStories: false, quiet: true, voice,
   });
@@ -202,21 +198,17 @@ describe("server end to end", () => {
     expect(html).toContain("Oma");
     expect(html).toContain(tv.state!.keepsake!.title.replace(/&/g, "&amp;"));
 
-    // Voices: lines were rendered ahead during the game, and the TV gets audio for any line.
-    // Saving a voice needs ffmpeg; without it (as in CI, which never makes voices) this part is skipped.
-    await voice.idle();
-    if (Bun.which("ffmpeg")) {
-      expect(voice.stats.ahead).toBeGreaterThan(30);
-      expect(voice.stats.failed).toBe(0);
-      const say = heard.find((x) => x.voice === "gabriel")!;
-      const before = ttsCalls;
-      // Gabriel's first line, asked for exactly as the TV does (with its mood).
-      const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: say.voice, who: say.who, text: say.text, mood: say.mood ?? "" })}`);
-      expect(audio.status).toBe(200);
-      expect(audio.headers.get("content-type")).toBe("audio/webm");
-      expect(ttsCalls).toBe(before); // was rendered ahead: straight from the cache
-    }
-    expect((await fetch(`${base}/speak?kind=gabriel&text=`)).status).toBe(400);
+    // Voices: every line the TV spoke came with its file, so prerender makes exactly what the
+    // evening needs. A player's own line has none (they read it). Nothing new was made.
+    const spoken = heard.filter((h) => h.voice !== "player");
+    expect(spoken.length).toBeGreaterThan(30);
+    expect(spoken.filter((h) => !h.audio)).toEqual([]);
+    expect(heard.filter((h) => h.voice === "player").every((h) => h.audio === null)).toBe(true);
+    expect(readdirSync(voiceDir)).toHaveLength(voices);
+    const audio = await fetch(`${base}${spoken[0].audio}`);
+    expect(audio.status).toBe(200);
+    expect(await audio.text()).toBe("voice");
+    for (const bad of ["/voices/nothere.webm", `/voices/${"0".repeat(40)}.webm`, "/voices/../package.json"]) expect((await fetch(`${base}${bad}`)).status).toBe(404);
 
     // A new game resets everything.
     tv.send({ t: "reset" });

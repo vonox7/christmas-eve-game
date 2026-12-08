@@ -3,12 +3,11 @@ node_modules/
 .env
 .env.*
 !.env.example
-# Saved evenings, and the binaries from bun run build. Gemini's voices (voices/*.webm) are in
-# git, so nobody needs a Gemini key to play; only the day's request count stays local.
+# Saved evenings, and the binaries from bun run build. Gemini's voices (public/voices/*.webm) are in
+# git, so nobody needs a Gemini key to play.
 dist/
 *.bun-build
-voices/*.json
-voices/*.tmp
+public/voices/*.tmp
 stories/
 # Recorded with `bun run demo`
 public/demo.json

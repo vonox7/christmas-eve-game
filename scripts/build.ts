@@ -6,20 +6,23 @@ import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
+const DIST = join(ROOT, "dist");
 const NAME = "die-reise-nach-bethlehem";
 const ALL = ["bun-darwin-arm64", "bun-windows-x64", "bun-linux-x64"];
 const here = `bun-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
 const targets = process.argv.includes("--all") ? ALL : [here];
 
-const files = (dir: string, ext: string) => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(ext)).map((f) => join(dir, f));
-const assets = [...files("voices", ".webm"), ...files("public/emoji", ".png")];
+rmSync(DIST, { recursive: true, force: true });
 
-rmSync(join(ROOT, "dist"), { recursive: true, force: true });
 for (const target of targets) {
   const out = join("dist", target === here && targets.length === 1 ? NAME : `${NAME}-${target.replace("bun-", "")}`);
-  const proc = Bun.spawnSync(["bun", "build", "--compile", "--minify", `--target=${target}`, "--asset-naming=[name].[ext]",
-    "server/index.ts", ...assets, "--outfile", out], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
+  const proc = Bun.spawnSync(["bun", "build", "--compile", `--target=${target}`,
+    // The same game wherever it is started: no .env or bunfig.toml from that folder is read.
+    "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
+    // Embedded with their folder names: the binary finds voices/<file> and emoji/<file> (server/paths.ts).
+    "--asset", "public/voices", "--asset", "public/emoji",
+    "server/index.ts", "--outfile", out], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
 }
-console.log(`\n${assets.length} files built in (${files("voices", ".webm").length} voices). Binaries in dist/:`);
-for (const f of readdirSync(join(ROOT, "dist"))) console.log(`  dist/${f}  ${(Bun.file(join(ROOT, "dist", f)).size / 1e6).toFixed(0)} MB`);
+console.log(`\nVoices built in: ${readdirSync(join(ROOT, "public", "voices")).filter((f) => f.endsWith(".webm")).length}. Binaries in dist/:`);
+for (const f of readdirSync(DIST)) console.log(`  dist/${f}  ${(Bun.file(join(DIST, f)).size / 1e6).toFixed(0)} MB`);

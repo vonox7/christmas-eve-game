@@ -42,8 +42,8 @@ export interface ClientState {
   items: (ClientItem & { info: string; takenBy: string | null })[];
   canStart: string | null;
   keepsake: { title: string; story: string } | null;
-  /** Natural voices available on the server. */
-  voice: boolean;
+  /** The voice of the current step (/voices/<key>.webm); null: read it aloud. */
+  audio: string | null;
   address: string;
   error: string;
   /** Whether undo has a step to go back to. */
@@ -51,6 +51,7 @@ export interface ClientState {
   /** Tiny line for whoever runs the laptop. */
   status: {
     step: number; phase: string; current: string; saved: string; node: string;
-    voice: { engine: string; queued: number; warming: number; running: number; rendered: number; hits: number; missing: number; failed: number; waitingForLimit: number; today: number; perDay: number; dayLimitUntil: string };
+    /** Lines played with a voice, and lines read aloud (no voice yet); null: voices off. */
+    voice: { hits: number; missing: number } | null;
   };
 }
