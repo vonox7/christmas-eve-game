@@ -21,6 +21,10 @@ function fakeApi(opts: { fail?: number; delay?: number; wav?: boolean } = {}) {
 
 const tmp = () => mkdtempSync(join(tmpdir(), "voices-"));
 
+// These save a voice, which needs ffmpeg. Only `bun run prerender` makes voices, so CI (which only
+// builds the game) skips them; on the computer that makes voices they run.
+const saves = Bun.which("ffmpeg") ? test : test.skip;
+
 describe("voice casting", () => {
   test("narrator, angel and characters sound different", () => {
     const voices = new Set([castFor("narrator").voice, castFor("gabriel").voice, castFor("character", "König Herodes").voice, castFor("character", "Wirt Benjamin").voice, castFor("character", "Wirtin Hanna").voice]);
@@ -55,7 +59,7 @@ describe("voice renderer", () => {
     expect(await v.get({ text: "Hallo", kind: "narrator" })).toBeNull();
   });
 
-  test("without a key, plays the shipped lines and never asks Gemini", async () => {
+  saves("without a key, plays the shipped lines and never asks Gemini", async () => {
     // A friend's laptop: voices/ came with the game, there is no key.
     const dir = tmp();
     const api = fakeApi();
@@ -80,7 +84,7 @@ describe("voice renderer", () => {
     expect(v.stats.missing).toBe(1);
   });
 
-  test("sends the documented request and caches the result", async () => {
+  saves("sends the documented request and caches the result", async () => {
     const api = fakeApi();
     const v = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch });
     const line = { text: "„Fürchtet euch nicht!“", kind: "gabriel" as const, who: "Gabriel" };
@@ -112,7 +116,7 @@ describe("voice renderer", () => {
     expect(api.calls).toHaveLength(1);
   });
 
-  test("renders ahead in the background, then plays from cache", async () => {
+  saves("renders ahead in the background, then plays from cache", async () => {
     const api = fakeApi({ delay: 5 });
     const v = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch, concurrency: 2 });
     const lines = ["Eins.", "Zwei.", "Drei.", "Eins."].map((text) => ({ text, kind: "narrator" as const }));
@@ -124,7 +128,7 @@ describe("voice renderer", () => {
     expect(v.stats.hits).toBe(1);
   });
 
-  test("retries on overload, gives up quietly after four attempts", async () => {
+  saves("retries on overload, gives up quietly after four attempts", async () => {
     const ok = fakeApi({ fail: 1 });
     expect(await new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: ok.fetch, retryBaseMs: 10 }).get({ text: "Hallo", kind: "character", who: "Esel" })).toBeTruthy();
     expect(ok.calls).toHaveLength(2);
@@ -138,7 +142,7 @@ describe("voice renderer", () => {
 });
 
 describe("Gemini's per-minute limit", () => {
-  test("background lines never exceed the limit and keep room for live lines", async () => {
+  saves("background lines never exceed the limit and keep room for live lines", async () => {
     const api = fakeApi();
     const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: api.fetch, requestsPerMinute: 5, rateWindowMs: 300, concurrency: 5 });
     v.ahead(Array.from({ length: 6 }, (_, i) => ({ text: `Satz ${i}`, kind: "narrator" as const })));
@@ -149,7 +153,7 @@ describe("Gemini's per-minute limit", () => {
     expect(api.calls).toHaveLength(7);
     expect(v.stats.failed).toBe(0);
   });
-  test("a 429 pauses all requests for as long as Gemini asks, then the line is made", async () => {
+  saves("a 429 pauses all requests for as long as Gemini asks, then the line is made", async () => {
     let first = true;
     const calls: number[] = [];
     const fetch429 = (async () => {
@@ -165,7 +169,7 @@ describe("Gemini's per-minute limit", () => {
     expect(v.stats.failed).toBe(0);
     expect(v.stats.rendered).toBe(1);
   });
-  test("when Gemini is too slow there is no stand-in voice; a repeat gets Gemini's version", async () => {
+  saves("when Gemini is too slow there is no stand-in voice; a repeat gets Gemini's version", async () => {
     const slow = fakeApi({ delay: 600 });
     const v = new Voice({ engine: "gemini", apiKey: "k", dir: tmp(), fetch: slow.fetch, requestsPerMinute: 100000, liveWaitMs: 200 });
     expect(await v.get({ text: "Frohe Weihnachten!", kind: "narrator" })).toBeNull();
@@ -204,7 +208,7 @@ describe("Gemini's daily limit", () => {
     expect(calls).toBe(before);
   });
 
-  test("the warm-up leaves part of the day for the game and does not wait for tomorrow", async () => {
+  saves("the warm-up leaves part of the day for the game and does not wait for tomorrow", async () => {
     const api = fakeApi();
     const v = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "k", dir: tmp(), fetch: api.fetch, requestsPerDay: 5, warmReserve: 2, concurrency: 1 });
     v.warm(Array.from({ length: 6 }, (_, i) => ({ text: `Vorrat ${i}`, kind: "narrator" as const })));

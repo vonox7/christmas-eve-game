@@ -22,8 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      # The voice tests save audio as Opus, like the real game does.
-      - run: brew install ffmpeg
       - run: bun install --frozen-lockfile
       - run: bunx tsc --noEmit
       - run: bun test
