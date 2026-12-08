@@ -97,6 +97,8 @@ export type StoryNode =
   | Base & { kind: "spotlight"; prompt: string; group?: RoleGroup; fresh?: boolean; help?: Help; lines?: Line[]; next: string }
   /** The acting person tries something: one d6 (or two with advantage/disadvantage) against `need`. */
   | Base & { kind: "roll"; prompt: string; need: number; help: Help; lines?: Line[];
+      /** Fixed dice instead of chance, one value per try (the practice round). */
+      dice?: number[];
       success: string; fail: string; successLines?: Line[]; failLines?: Line[]; successEffects?: Effect[]; failEffects?: Effect[] }
   /** The acting person picks what to say; the character answers. */
   | Base & { kind: "dialogue"; prompt: string; character: string; lines?: Line[]; options: Option[] }
@@ -144,6 +146,7 @@ export type Outcome =
   | { kind: "next" }
   | { kind: "option"; index: number }
   | { kind: "actor"; id: string }
-  | { kind: "roll"; success: boolean; item?: { holder: string; item: ItemId } }
+  /** actor: after a miss someone else may try again; then they are the acting person. */
+  | { kind: "roll"; success: boolean; item?: { holder: string; item: ItemId }; actor?: string }
   | { kind: "challenge"; success: boolean }
   | { kind: "gifts"; gifts: Record<string, ItemId | ""> };

@@ -420,7 +420,7 @@ export function createApp(o: AppOptions = {}) {
         return srv.upgrade(req, { data: { kind: "phone" } }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       const path = decodeURIComponent(new URL(req.url).pathname).replace(/\.\.+/g, "");
-      const file = path.startsWith("/music/") || path === "/demo.json" ? Bun.file(join(PUBLIC, path)) : null;
+      const file = path.startsWith("/music/") || path.startsWith("/emoji/") || path === "/demo.json" ? Bun.file(join(PUBLIC, path)) : null;
       return file && (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
     },
     websocket: {

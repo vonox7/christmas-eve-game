@@ -42,10 +42,10 @@ export const CHALLENGES = {
     success: ["„Richtig!“, ruft es von drinnen, und der Riegel wird zurückgeschoben.", "Das stimmt! Die Tür öffnet sich einen Spalt."],
   },
   herding: {
-    intro: "Jeder von euch passt auf eine Seite der Weide auf, das steht auf eurem Handy. Läuft ein Schaf zu eurer Seite, tippt schnell auf den Hund! Höchstens zwei Schafe dürfen entwischen.",
+    intro: "Jeder von euch passt auf eine Seite der Weide auf, das steht auf eurem Handy. Läuft ein Schaf zu eurer Seite, tippt schnell auf den Hund! Kein einziges Schaf darf entwischen. Am Anfang sind sie noch gemütlich, aber dann werden sie immer schneller.",
     fail: [
-      "Da sind zu viele Schafe in die Nacht entwischt. Der Hirte pfeift sie zurück. Noch einmal, schaut gut auf den Fernseher!",
-      "Wieder zu viele! Die Schafe finden das sehr lustig. Ein letztes Mal, gut aufpassen!",
+      "Da ist ein Schaf in die Nacht entwischt. Der Hirte pfeift es zurück. Noch einmal, schaut gut auf den Fernseher!",
+      "Wieder eines entwischt! Die Schafe finden das sehr lustig. Ein letztes Mal, gut aufpassen!",
     ],
     rescue: "Der alte Hirtenhund seufzt, dreht eine große Runde und bringt alle Schafe ganz allein zurück.",
     success: ["Die Herde ist beisammen! Die Hirten staunen, was für gute Hunde ihr habt.", "Alle wieder im Pferch! Ihr seid echte Hirten."],

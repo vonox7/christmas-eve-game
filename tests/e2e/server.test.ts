@@ -165,8 +165,10 @@ describe("server end to end", () => {
     oma.send({ t: "start" });
     await Bun.sleep(30);
     expect(tv.state!.phase).toBe("lobby");
+    // The bots need a moment to take their roles; under load that can be slow.
+    await until(() => !tv.state!.canStart);
     tv.send({ t: "start" });
-    // Cards and packing (two things each), then the story starts by itself.
+    // Cards and packing (one thing each), then the story starts by itself.
     await until(() => tv.state!.phase === "traits");
     expect(new Set(tv.state!.players.map((p) => p.roleId)).size).toBe(4);
     await until(() => tv.state!.phase === "story");

@@ -353,7 +353,8 @@ describe("the story on a small graph", () => {
   });
   test("rolling instead: the rope stays, and the sentence fits the role", async () => {
     const g = await play(4, 0);
-    expect(g.stats.rolls).toBe(1);
+    // One roll, or two when the group sent someone else after a miss.
+    expect([1, 2]).toContain(g.stats.rolls);
     expect(g.players.some((p) => p.items.includes("seil"))).toBe(true);
     const own = g.stats.spoken.at(-1)!;
     expect(["Ich bin müde.", "Ich bin auch müde."]).toContain(own.text);

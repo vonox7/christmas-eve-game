@@ -12,10 +12,13 @@ import { MOODS } from "../server/content/moods.ts";
 import { DEMO, runDemo } from "./demo.ts";
 import { connect, cubeHtml, esc, medallion, type Connection, ROLE_COLORS } from "./net.ts";
 import { donkeyIcon, herdField, sheepFlock } from "./scene.ts";
+import { appleEmoji } from "./emoji.ts";
+import qrcode from "qrcode-generator";
 import { ARROWS } from "../server/content/challenges.ts";
 import type { ClientPlayer, ClientState, Current, Herd, TaskView } from "./types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+appleEmoji();
 const stage = $("#stage"), strip = $("#strip"), chapter = $("#chapter"), overlay = $("#overlay-scene"), statusLine = $("#status");
 const diorama = new Diorama($("#box"));
 
@@ -173,7 +176,7 @@ function renderStage(s: ClientState) {
   else if (t?.control === "herd" && t.herd) {
     const h = t.herd;
     const guards = h.sides.map((_, side) => t.assignees.filter((id) => h.guard[id] === side).map((id) => P[id]?.name ?? ""));
-    const fresh = setOverlay(`herd${t.id}`, herdField(h.sheep.map((x) => x.side), guards, h.runRealMs));
+    const fresh = setOverlay(`herd${t.id}`, herdField(h.sheep.map((x) => x.side), guards, h.runRealMs, h.pace));
     syncHerd(h, fresh);
   }
   else setOverlay("", "");
@@ -182,7 +185,7 @@ function renderStage(s: ClientState) {
     case "lobby": return show("lobby", "lobby", lobbyHtml(s));
     case "traits": return show("traits", "lobby", traitsHtml(s));
     case "title":
-      return show(key, "title-card", `<div class="num">Kapitel ${c.chapter} von 6</div><h1>${esc(c.title)}</h1><p>${esc(c.subtitle)}</p>${mapHtml(c.marks)}`);
+      return show(key, "title-card", `<div class="num">Kapitel ${c.chapter} von 6</div><h1>${esc(c.title)}</h1><p>${esc(c.subtitle)}</p>`);
     case "say": {
       // The verdict of the last task shows with the first line after it, not with every line that follows.
       if (s.lastTask && s.lastTask.id !== recapTask) { recapTask = s.lastTask.id; recapSay = c.id; }
@@ -221,11 +224,6 @@ function renderStage(s: ClientState) {
   }
 }
 
-/** The way so far: the big decisions, like a map of the journey. */
-function mapHtml(marks: string[]) {
-  if (!marks.length) return "";
-  return `<ol class="map">${marks.map((m) => `<li>${esc(m)}</li>`).join("")}</ol>`;
-}
 
 function diceHtml(c: Extract<Current, { kind: "dice" }>) {
   const p = P[c.actor];
@@ -248,9 +246,17 @@ function diceHtml(c: Extract<Current, { kind: "dice" }>) {
 function lobbyHtml(s: ClientState) {
   const ready = !s.canStart;
   return `<div class="kicker">Heiligabend</div><h1>Die Reise nach Bethlehem</h1>
-    <div class="join">Handys im WLAN öffnen:<b>${esc(s.address)}</b></div>
+    <div class="join qr-join">${qrSvg(s.address)}<span>Mit der Handy-Kamera den Code scannen<br><small>(im selben WLAN)</small></span></div>
     <div class="status">${s.players.length ? `${s.players.length} Mitspieler dabei. ` : "Noch niemand da. "}${esc(s.canStart ?? "Alle bereit!")}</div>
     <div><button id="start" ${ready ? "" : "disabled"}>Los geht's</button></div>`;
+}
+
+/** The join address as a QR code (dark on white, so every phone camera reads it). */
+function qrSvg(url: string) {
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
 }
 
 function traitsHtml(s: ClientState) {
@@ -301,7 +307,7 @@ function renderTask(c: TaskView) {
     case "vote":
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>${optionsHtml(c)}<div class="waiting">${c.done.length} von ${c.assignees.length} haben gewählt</div>`);
     case "spotlight":
-      return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>${peopleHtml(c)}<div class="waiting">${c.done.length} von ${c.assignees.length} haben gewählt · ▲ hilft · ▼ macht es schwerer · nicht zweimal hintereinander dieselbe Person</div>`);
+      return show(key, "card people", `<p class="prompt">${esc(c.prompt)}</p>${peopleHtml(c)}<div class="waiting">${c.done.length} von ${c.assignees.length} haben gewählt${c.marks?.some(Boolean) ? " · ▲ hilft · ▼ macht es schwerer" : ""}</div>`);
     case "dialogue":
       return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p><div class="sub">${esc(actor?.name ?? "")} sucht am Handy aus, was ${esc(actor?.roleName ?? "")} zu ${esc(c.character ?? "")} sagt.</div>`);
     case "item":
@@ -316,22 +322,44 @@ function renderTask(c: TaskView) {
         ? Math.min(need, Object.values(c.progress).reduce((a, b) => a + b, 0))
         : c.assignees.reduce((a, id) => a + Math.min(c.progress[id] ?? 0, c.taps ?? 8), 0);
       const pct = 6 + 82 * (have / need);
+      // While the donkey walks, only it, the steps and the clock change: the card keeps its size and
+      // the donkey glides on instead of being drawn anew at every tap.
+      const card = stage.firstElementChild as HTMLElement | null;
+      const walker = card?.dataset.k === key ? card.querySelector<HTMLElement>(".walker") : null;
+      if (walker && !verdict && card!.querySelector(".countdown")) {
+        walker.style.left = `${pct}%`;
+        card!.querySelector<HTMLElement>(".countdown")!.dataset.ends = String(c.endsAt ?? 0);
+        card!.querySelector(".waiting")!.textContent = `${have} von ${need} Schritten`;
+        return;
+      }
       return show(key, "card", `${tries}<p class="prompt">${esc(c.prompt)}</p>
         <div class="road"><svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 18 Q25 6 50 12 T100 8" fill="none" stroke="#c9a77a" stroke-width="2.5" stroke-dasharray="3 2"/></svg>
         <div class="walker" style="left:${pct}%">${donkeyIcon()}</div><div class="goal">⛰</div></div>
-        ${verdict || `<div class="countdown" data-ends="${c.endsAt ?? 0}"></div><div class="waiting">${have} von ${need} Schritten</div>`}`);
+        ${verdict || `<div class="countdown" data-ends="${c.endsAt ?? 0}">${countdownText(c.endsAt ?? 0)}</div><div class="waiting">${have} von ${need} Schritten</div>`}`);
     }
     case "pass": return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>${ringHtml(c)}`);
     case "guess":
-      if (c.sheep) return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict ? `${verdict}<div class="sub">Es waren ${c.answer} Schafe.</div>` : `<div class="sub">${c.done.length} von ${c.assignees.length} haben geschätzt</div>`}`);
+      if (c.sheep) return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict ? `${verdict}${guessesHtml(c)}` : `<div class="sub">${c.done.length} von ${c.assignees.length} haben geschätzt</div>`}`);
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p><div class="answer-big">${c.result?.answer ?? "?"}</div>${c.result ? taskResultHtml(c) : wait}`);
     case "herd": {
       const h = c.herd!;
       const back = h.sheep.filter((x) => x.state === "back").length, gone = h.sheep.filter((x) => x.state === "gone").length;
       // One flat card, so the label of the far side of the field stays visible below it.
-      return show(key, "card floating-prompt herd-card", `<p class="prompt">${esc(c.prompt)}</p><div class="sub herd-line">${tries}${verdict}<span>Zurückgeholt: <b>${back}</b> · Entwischt: <b>${gone}</b> (höchstens ${h.allowed})</span></div>`);
+      return show(key, "card floating-prompt herd-card", `<p class="prompt">${esc(c.prompt)}</p><div class="sub herd-line">${tries}${verdict}<span>Zurückgeholt: <b>${back}</b> von ${h.sheep.length} · ${h.allowed ? `Entwischt: <b>${gone}</b> (höchstens ${h.allowed})` : gone ? `<b>${gone === 1 ? "Eines ist entwischt!" : `${gone} sind entwischt!`}</b>` : "Keines darf entwischen!"}</span></div>`);
     }
   }
+}
+
+/** After the estimate: how many there were, and everyone's guess (green: close enough). */
+function guessesHtml(c: TaskView) {
+  const values = c.result?.values ?? {};
+  const range = c.range ?? 0;
+  const rows = c.assignees.filter((id) => values[id] !== undefined).map((id) => {
+    const v = Number(values[id]);
+    const ok = Math.abs(v - c.answer!) <= range;
+    return `<span class="guess ${ok ? "ok" : ""}">${ok ? "✓ " : ""}${esc(P[id]?.name ?? "")}: <b>${v}</b></span>`;
+  });
+  return `<div class="sub">Es waren <b>${c.answer}</b> Schafe. Richtig ist alles von ${c.answer! - range} bis ${c.answer! + range}.</div><div class="guesses">${rows.join("")}</div>`;
 }
 
 function rollInfoHtml(c: TaskView) {
@@ -341,13 +369,14 @@ function rollInfoHtml(c: TaskView) {
 
 function peopleHtml(c: TaskView) {
   const counts = c.result?.counts;
-  return `<div class="people-pick">${(c.people ?? []).map((id, i) => {
+  return `<div class="people-pick" style="--cols:${Math.min(4, c.people?.length ?? 1)}">${(c.people ?? []).map((id, i) => {
     const p = P[id];
     const mark = c.marks?.[i];
     const win = c.result?.winner === String(i);
-    return `<div class="pp ${win ? "win" : ""}">${p ? medallion(p, "big") : ""}${mark ? `<span class="mark ${mark}">${mark === "up" ? "▲" : "▼"}</span>` : ""}
-      <b>${esc(p?.name ?? "")}</b><span>${esc(p?.roleName ?? "")}${p?.trait ? ` · ${esc(p.trait.name)}` : ""}</span>
-      <span class="items">${(p?.items ?? []).map((x) => x.icon).join(" ")}</span>${counts ? `<span class="cnt">${counts[i]}</span>` : ""}</div>`;
+    const why = c.why?.[i];
+    return `<div class="pp ${win ? "win" : ""}">${p ? medallion(p, "big") : ""}
+      <b>${esc(p?.name ?? "")}</b><span>${esc(p?.roleName ?? "")}${p?.trait ? ` · ${esc(p.trait.name)}` : ""} ${(p?.items ?? []).map((x) => x.icon).join(" ")}</span>
+      ${why ? `<span class="why ${mark}">${esc(why)}</span>` : ""}${counts ? `<span class="cnt">${counts[i]}</span>` : ""}</div>`;
   }).join("")}</div>`;
 }
 
@@ -486,9 +515,12 @@ function showError(msg: string) {
 }
 
 // Countdown for timed tasks (the donkey on the pass). Runs locally from the server's end time.
+function countdownText(ends: number) {
+  return ends ? `Noch ${Math.max(0, Math.ceil((ends - Date.now()) / 1000))} Sekunden` : "";
+}
 setInterval(() => {
   const el = document.querySelector<HTMLElement>(".countdown");
   if (!el || S?.paused) return;
-  const left = Math.max(0, Math.ceil((Number(el.dataset.ends) - Date.now()) / 1000));
-  el.textContent = Number(el.dataset.ends) ? `Noch ${left} Sekunden` : "";
+  const text = countdownText(Number(el.dataset.ends));
+  if (el.textContent !== text) el.textContent = text;
 }, 250);

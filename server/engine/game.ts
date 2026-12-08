@@ -14,7 +14,7 @@ import { MOODS } from "../content/moods.ts";
 import type { History } from "../history.ts";
 import { BLESSINGS, GRAPH, giftLine, revealLine, SCENES, START } from "../story/index.ts";
 import { ITEMS, ITEMS_EACH, itemById } from "../story/items.ts";
-import { apply, candidates, markFor, nodeLines, openOptions, resolve, rollResult, rollSetup, startState, targets, type Graph, type RollSetup } from "../story/rules.ts";
+import { apply, candidates, markFor, markWhy, nodeLines, openOptions, resolve, rollResult, rollSetup, startState, targets, type Graph, type RollSetup } from "../story/rules.ts";
 import type { ItemId, Line, Option, Outcome, StoryNode, StoryState } from "../story/types.ts";
 import { isSimple, type Current, type Herd, type Keepsake, type Player, type RollInfo, type SpokenLine, type TaskSpec, type TaskView, type Voice } from "./types.ts";
 import { capitalize, pick, shuffle, speechMs, type Clock, type Rng } from "./util.ts";
@@ -364,7 +364,7 @@ export class Game {
         if (!who) {
           const v = await this.task({
             control: "spotlight", prompt: n.prompt, assignees: this.allIds(), people: c.ids,
-            options: c.ids.map((id) => this.player(id).name), marks: c.ids.map((id) => markFor(n.help, this.member(id))),
+            options: c.ids.map((id) => this.player(id).name), marks: c.ids.map((id) => markFor(n.help, this.member(id))), why: c.ids.map((id) => markWhy(n.help, this.member(id))),
           });
           who = c.ids[Number(v.result!.winner)];
         }
@@ -434,11 +434,36 @@ export class Game {
   }
 
   /** The acting person tries something: use an item for sure, or roll the dice. */
+  /**
+   * The acting person tries something: use an item for sure, or roll the dice. After a miss the
+   * group may send someone else to try once more.
+   */
   private async roll(n: Extract<StoryNode, { kind: "roll" }>): Promise<Outcome> {
     for (const l of n.lines ?? []) await this.line(l);
-    const setup = rollSetup(n, this.story);
+    const first = this.story.actor!;
+    const tried = [first];
+    let actor = first;
+    for (let attempt = 0; ; attempt++) {
+      const r = await this.tryRoll(n, actor, attempt);
+      const out = actor === first ? r : { ...r, actor };
+      if (r.success) return out;
+      const others = this.story.members.map((m) => m.id).filter((id) => !tried.includes(id));
+      if (attempt > 0 || !others.length) return out;
+      const again = await this.task({ control: "vote", prompt: "Nicht geschafft. Soll es noch jemand anderer probieren?", options: ["Ja, noch ein Versuch", "Nein, so lassen"], assignees: this.allIds() });
+      if (Number(again.result!.winner) !== 0) return out;
+      const v = await this.task({
+        control: "spotlight", prompt: "Wer probiert es noch einmal?", assignees: this.allIds(), people: others,
+        options: others.map((id) => this.player(id).name), marks: others.map((id) => markFor(n.help, this.member(id))), why: others.map((id) => markWhy(n.help, this.member(id))),
+      });
+      actor = others[Number(v.result!.winner)];
+      tried.push(actor);
+      await this.show({ kind: "turn", id: this.nextId(), actor, prompt: n.prompt }, HUMAN_MS.turn);
+    }
+  }
+
+  private async tryRoll(n: Extract<StoryNode, { kind: "roll" }>, actor: string, attempt: number): Promise<Extract<Outcome, { kind: "roll" }>> {
+    const setup = rollSetup(n, { ...this.story, actor });
     const info = this.rollInfo(setup);
-    const actor = setup.actor;
     this.act(actor);
     if (setup.items.length) {
       const v = await this.task({
@@ -453,13 +478,15 @@ export class Game {
         const it = setup.items[k - 1];
         const item = itemById(it.item)!;
         this.stats.itemsUsed++;
-        this.addLog(resolve(`{Actor} setzte ${item.the} ein.`, this.story));
+        this.addLog(resolve(`{Actor} setzte ${item.the} ein.`, this.story, actor));
         await this.show({ kind: "dice", id: this.nextId(), actor, dice: [], roll: info, value: 0, success: true, prompt: n.prompt, item: { holder: it.holder, name: item.name, icon: item.icon } }, HUMAN_MS.dice);
         return { kind: "roll", success: true, item: it };
       }
     }
     const v = await this.task({ control: "roll", prompt: n.prompt, actor, roll: info, label: "Würfeln", assignees: [actor] });
-    const dice = v.result!.dice!;
+    // The practice round shows the same dice every time, so it can be explained.
+    const fixed = n.dice?.[Math.min(attempt, n.dice.length - 1)];
+    const dice = fixed ? v.result!.dice!.map(() => fixed) : v.result!.dice!;
     const r = rollResult(setup, dice);
     this.stats.rolls++;
     await this.show({ kind: "dice", id: this.nextId(), actor, dice, roll: info, value: r.value, success: r.success, prompt: n.prompt }, HUMAN_MS.dice);
@@ -523,8 +550,8 @@ export class Game {
         return this.tries(key, () => {
           // Far too many to count: the group estimates, and five off is still good.
           const sheep = 35 + Math.floor(this.rng() * 36);
-          return { control: "guess", prompt: "Wie viele Schafe sind es? Schätzt!", min: 1, max: 150, start: 40, answer: sheep, sheep, assignees: all };
-        }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= 5));
+          return { control: "guess", prompt: "Wie viele Schafe sind es? Schätzt!", min: 1, max: 150, start: 40, answer: sheep, sheep, range: 5, assignees: all };
+        }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= v.range!));
       case "herding":
         // Everyone guards a side of the field; a sheep that reaches the edge is gone.
         return this.tries(key, () => ({ control: "herd", prompt: "Treibt die Schafe zurück in den Pferch!", label: "Wuff!", herd: this.makeHerd(all), assignees: all }),
@@ -548,20 +575,30 @@ export class Game {
     }
   }
 
-  /** The herding field: sides handed out, ten sheep that run off one after another. */
+  /**
+   * The herding field: sides handed out, sixteen sheep. The first ones stroll off one by one; then
+   * they come quicker and faster, at the end two at once. None may get away.
+   */
   private makeHerd(ids: string[]): Herd {
     const n = Math.min(HERD_SIDES.length, Math.max(2, ids.length));
     const guard: Record<string, number> = {};
     shuffle(this.rng, [...ids]).forEach((id, i) => (guard[id] = i % n));
-    // Every side gets at least two sheep; the rest at random.
-    const count = 10;
-    const sides = shuffle(this.rng, [...Array.from({ length: n * 2 }, (_, i) => i % n), ...Array.from({ length: count - n * 2 }, () => Math.floor(this.rng() * n))]);
-    const at: number[] = [];
-    for (let i = 0, t = 2500; i < count; i++, t += 1200 + Math.floor(this.rng() * 1500)) at.push(t);
+    // Every side gets at least three sheep; the rest at random.
+    const count = 16;
+    const sides = shuffle(this.rng, [...Array.from({ length: n * 3 }, (_, i) => i % n), ...Array.from({ length: count - n * 3 }, () => Math.floor(this.rng() * n))]);
+    const at: number[] = [], pace: number[] = [];
+    for (let i = 0, t = 2500; i < count; i++) {
+      const p = i / (count - 1);
+      at.push(t);
+      pace.push(1 - 0.5 * p);
+      // Gaps shrink from about 3 seconds to half a second; late on, a sheep often runs with the one before.
+      const pair = p > 0.55 && this.rng() < 0.45 && sides[i + 1] !== sides[i];
+      t += pair ? 0 : Math.round(3000 - 2400 * p + this.rng() * 600);
+    }
     const runMs = 5000, restMs = 1200;
     return {
-      sides: HERD_SIDES.slice(0, n), guard, sheep: sides.map((side) => ({ side, state: "wait" })), at,
-      runMs, runRealMs: Math.round(runMs * this.clock.scale), restMs, restRealMs: Math.round(restMs * this.clock.scale), allowed: 2,
+      sides: HERD_SIDES.slice(0, n), guard, sheep: sides.map((side) => ({ side, state: "wait" })), at, pace,
+      runMs, runRealMs: Math.round(runMs * this.clock.scale), restMs, restRealMs: Math.round(restMs * this.clock.scale), allowed: 0,
     };
   }
 
@@ -584,10 +621,11 @@ export class Game {
       let moved = false;
       h.sheep.forEach((x, i) => {
         if (x.state === "wait" && this.herdTime >= h.at[i]) { x.state = "run"; moved = true; }
-        else if (x.state === "run" && this.herdTime >= h.at[i] + h.runMs) { x.state = "gone"; moved = true; }
+        else if (x.state === "run" && this.herdTime >= h.at[i] + h.runMs * (h.pace?.[i] ?? 1)) { x.state = "gone"; moved = true; }
       });
       if (moved) this.changed();
-      if (h.sheep.every((x) => x.state === "back" || x.state === "gone")) return this.resolvePending(v.id);
+      // Done when every sheep is back, or as soon as more got away than allowed.
+      if (h.sheep.every((x) => x.state === "back" || x.state === "gone") || h.sheep.filter((x) => x.state === "gone").length > h.allowed) return this.resolvePending(v.id);
     }
   }
 

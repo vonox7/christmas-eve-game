@@ -8,6 +8,7 @@
     "sim": "BOTS=4 FAKE_TV=1 FAST=1 VOICE_ENGINE=off bun run server/index.ts",
     "sims": "bun run scripts/sims.ts",
     "demo": "bun run scripts/record-demo.ts",
+    "emoji": "bun run scripts/emoji.ts",
     "check-keys": "bun run scripts/check-keys.ts",
     "prerender": "bun run scripts/prerender.ts",
     "test": "bun test",
@@ -18,11 +19,13 @@
     "@fontsource-variable/fraunces": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "qrcode-generator": "^2.0.4",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
     "bun-types": "^1.4.5",
+    "emoji-datasource-apple": "^16.0.0",
     "typescript": "^7.0.2"
   }
 }

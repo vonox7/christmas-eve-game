@@ -2,6 +2,7 @@
 // (introductions, gifts, blessings).
 import { ourTrait, roleById, traitById } from "../content/cast.ts";
 import { capitalize } from "../engine/util.ts";
+import { practice } from "./chapters/0-probe.ts";
 import { chapter1 } from "./chapters/1-verkuendigung.ts";
 import { chapter2 } from "./chapters/2-reise.ts";
 import { chapter3 } from "./chapters/3-herberge.ts";
@@ -12,7 +13,7 @@ import { itemById, SONG_GIFT } from "./items.ts";
 import type { Graph } from "./rules.ts";
 import type { ItemId, StoryNode, TraitId } from "./types.ts";
 
-export const NODES: StoryNode[] = [...chapter1, ...chapter2, ...chapter3, ...chapter4, ...chapter5, ...chapter6];
+export const NODES: StoryNode[] = [...chapter1.slice(0, 2), ...practice, ...chapter1.slice(2), ...chapter2, ...chapter3, ...chapter4, ...chapter5, ...chapter6];
 export const START = "start";
 
 export const GRAPH: Graph = Object.fromEntries(NODES.map((n) => [n.id, n]));

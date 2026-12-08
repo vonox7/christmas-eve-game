@@ -9,7 +9,7 @@ export const chapter1: StoryNode[] = [
     G("Grüß euch Gott! Ich bin Gabriel, Erzengel, und heute Abend euer Spielleiter. Ich erzähle, ihr entscheidet. Und manchmal entscheidet der Würfel."),
     G("Jeder von euch hat ein Ding eingepackt. Passt gut darauf auf! Unterwegs wird jedes davon gebraucht, versprochen."),
   ] },
-  { id: "party", kind: "party", next: "c1.title" },
+  { id: "party", kind: "party", next: "p.intro" },
   { id: "c1.title", kind: "title", chapter: 1, title: "Die Verkündigung", subtitle: "Nazareth, an einem ganz gewöhnlichen Abend", next: "c1.intro" },
   { id: "c1.intro", kind: "say", next: "c1.candles", lines: [
     N("Nazareth, ein kleines Dorf in Galiläa. Es wird Abend, und in einem Haus am Dorfrand sitzt eine junge Frau namens Maria."),

@@ -1,7 +1,7 @@
 // The rules of the story graph as pure functions: which options are open, who may step forward,
 // how a roll is set up, what an outcome does to the party. The game, the bots and the tests all
 // use these, so what the tests prove is what happens on the evening.
-import { roleById } from "../content/cast.ts";
+import { roleById, traitName } from "../content/cast.ts";
 import { capitalize } from "../engine/util.ts";
 import { itemById, MAX_ITEMS } from "./items.ts";
 import type { Cond, Effect, Gender, Gendered, Help, ItemId, Line, Member, Option, Outcome, StoryNode, StoryState } from "./types.ts";
@@ -78,6 +78,17 @@ export function markFor(help: Help | undefined, m: Member): "up" | "down" | "" {
   const good = help.traits?.includes(m.traitId) || (help.groups?.includes(groupOf(m)!) ?? false) || m.items.some((i) => help.items?.includes(i));
   const bad = help.hinder?.includes(m.traitId);
   return good && !bad ? "up" : bad && !good ? "down" : "";
+}
+
+/** Why someone gets ▲ or ▼: "▲ Tierfreundin · ▲ 🍯 Honigtopf", or "" when nothing applies. */
+export function markWhy(help: Help | undefined, m: Member): string {
+  if (!help) return "";
+  const up: string[] = [];
+  if (help.traits?.includes(m.traitId)) up.push(traitName(m.traitId, m.roleId));
+  if (help.groups?.includes(groupOf(m)!)) up.push(roleById(m.roleId)?.name ?? "");
+  for (const i of m.items) if (help.items?.includes(i)) up.push(`${itemById(i)?.icon ?? ""} ${itemById(i)?.name ?? i}`);
+  const down = help.hinder?.includes(m.traitId) ? [traitName(m.traitId, m.roleId)] : [];
+  return [...up.map((x) => `▲ ${x}`), ...down.map((x) => `▼ ${x}`)].join(" · ");
 }
 
 export interface RollSetup {
@@ -170,6 +181,12 @@ export function apply(n: StoryNode, s0: StoryState, o: Outcome): Step {
     }
     case "roll": {
       if (o.kind !== "roll") throw new Error(`${n.id}: expected a roll`);
+      if (o.actor && o.actor !== s.actor) {
+        if (!member(s, o.actor)) throw new Error(`${n.id}: ${o.actor} is not in the party`);
+        s.actor = o.actor;
+        s.last = o.actor;
+        if (!s.acted.includes(o.actor)) s.acted.push(o.actor);
+      }
       if (o.item) {
         const holder = member(s, o.item.holder);
         if (!holder?.items.includes(o.item.item) || !n.help.items?.includes(o.item.item)) throw new Error(`${n.id}: ${o.item.item} cannot be used`);

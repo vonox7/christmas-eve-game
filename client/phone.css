@@ -122,6 +122,7 @@ input.name:focus { border-color: var(--gold); }
 .path i.on { background: var(--gold); color: #2b1b02; box-shadow: 0 0 14px rgba(232, 182, 76, .6); }
 .arrows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .arrows .btn { justify-content: center; font-size: 56px; min-height: 120px; padding: 6px; }
+.arrows .btn svg { display: block; }
 
 /* inventory in the header */
 header .bag { margin-left: auto; display: flex; gap: 4px; font-size: 26px; background: rgba(255, 255, 255, .08); padding: 4px 10px; border-radius: 99px; margin-right: 44px; }
@@ -138,9 +139,9 @@ header .bag { margin-left: auto; display: flex; gap: 4px; font-size: 26px; backg
 .lead.small { font-size: 17px; opacity: .85; }
 .tagx { display: inline-block; font-size: 14px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: var(--night); color: var(--gold); border-radius: 8px; padding: 2px 8px; margin: 0 8px 4px 0; vertical-align: middle; }
 .btn.say-opt { font-family: var(--serif); font-weight: 500; font-size: 20px; line-height: 1.35; }
-.btn.person .mark { margin-left: auto; font-size: 26px; font-weight: 800; }
-.mark.up { color: var(--green); }
-.mark.down { color: #b24a3a; }
+.btn.person .why { font-weight: 700; }
+.why.up { color: var(--green); }
+.why.down { color: #b24a3a; }
 .btn.use { background: #eaf6e4; box-shadow: 0 4px 0 #a9cf9c, 0 8px 18px rgba(0, 0, 0, .25); }
 .rollinfo { text-align: center; font-size: 18px; line-height: 1.5; padding: 12px 16px; }
 .rollinfo b { display: block; font-size: 21px; }

@@ -240,17 +240,17 @@ export function woolSheep(flip = 1): string {
 }
 
 /**
- * The herding field: a night meadow of its own with a fenced pen in the middle and ten sheep;
+ * The herding field: a night meadow of its own with a fenced pen in the middle and sixteen sheep;
  * an arrow and the names of who guards it at each side. Each sheep is a group whose data-state
  * (wait, run, back, gone) the TV switches; the CSS moves it from the pen to its side and back
  * (tv.css, .hs).
  */
-export function herdField(sheepSides: number[], guards: string[][], runRealMs: number): string {
+export function herdField(sheepSides: number[], guards: string[][], runRealMs: number, pace?: number[]): string {
   const ARROW = ["←", "→", "↑", "↓"];
   const label: [number, number, string][] = [[36, 560, "start"], [1884, 560, "end"], [960, 380, "middle"], [960, 1056, "middle"]];
   const bark: [number, number][] = [[330, 640], [1590, 640], [1220, 470], [1220, 930]];
   const r = rng(77);
-  const cx = 960, cy = 690, rx = 340, ry = 122;
+  const cx = 960, cy = 690, rx = 390, ry = 140;
   // Sky, far hills and the meadow.
   let bg = meadow(77, 340);
   // The pen: trampled ground, then a wooden fence whose front half is drawn over the sheep.
@@ -274,8 +274,10 @@ export function herdField(sheepSides: number[], guards: string[][], runRealMs: n
     ? cx + (side ? 1 : -1) * rx * Math.sqrt(Math.max(0, 1 - ((y - cy) / ry) ** 2))
     : cy + (side === 3 ? 1 : -1) * ry * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2));
   sheepSides.forEach((side, i) => {
-    const col = i % 5, row = Math.floor(i / 5);
-    const px = cx - 28 + (col - 2) * 115 + (row ? 57 : 0), py = 674 + row * 78;
+    // Three rows in the pen (5, 6, 5 sheep; more go on in rows of six).
+    const row = i < 5 ? 0 : i < 11 ? 1 : i < 16 ? 2 : 3 + Math.floor((i - 16) / 6);
+    const first = [0, 5, 11, 16][Math.min(row, 3)] + Math.max(0, row - 3) * 6, cnt = row === 1 ? 6 : 5;
+    const px = cx - 28 + (i - first - (cnt - 1) / 2) * 110, py = 628 + row * 60;
     const [ex, ey, es, ox, oy] = side === 0 ? [190, py, 1, -220, py]
       : side === 1 ? [1730, py, 1, 2140, py]
       : side === 2 ? [480 + px * 0.5, 482, 0.6, 480 + px * 0.5, 390]
@@ -288,7 +290,7 @@ export function herdField(sheepSides: number[], guards: string[][], runRealMs: n
     const bs = (1 + es) / 2;
     const flip = side === 0 ? -1 : side === 1 ? 1 : i % 2 ? 1 : -1;
     const v = (k: string, n: number) => `--${k}:${Math.round(n)}px`;
-    sheepOut += `<g class="hs" id="hs${i}" data-state="wait" style="${[v("px", px), v("py", py), v("ax", ax), v("ay", ay), v("jx", (ax + cX) / 2), v("jy", (ay + cY) / 2 - 46), v("cx", cX), v("cy", cY), v("bx", bx), v("by", by), v("ex", ex), v("ey", ey), v("ox", ox), v("oy", oy)].join(";")};--bs:${bs};--es:${es};--i:${i}">`
+    sheepOut += `<g class="hs" id="hs${i}" data-state="wait" style="${[v("px", px), v("py", py), v("ax", ax), v("ay", ay), v("jx", (ax + cX) / 2), v("jy", (ay + cY) / 2 - 46), v("cx", cX), v("cy", cY), v("bx", bx), v("by", by), v("ex", ex), v("ey", ey), v("ox", ox), v("oy", oy)].join(";")};--bs:${bs};--es:${es};--i:${i};--run:${Math.round(runRealMs * (pace?.[i] ?? 1))}ms">`
       + `<ellipse class="shadow" cx="0" cy="0" rx="48" ry="9" fill="#000" opacity=".3"/><g class="bob">${woolSheep(flip)}</g></g>`;
   });
   let labels = "";

@@ -55,8 +55,9 @@ export interface TaskSpec {
   timeoutMs?: number;
   /** Correct answer, revealed on the TV when the task is over (guess, secret). */
   answer?: number;
-  /** For the sheep counting: how many sheep the TV draws. */
+  /** For the sheep counting: how many sheep the TV draws, and how far off a guess may be. */
   sheep?: number;
+  range?: number;
   /** For beat: the whole group shares one goal and has this long (game ms); the TV counts down. */
   limitMs?: number;
   /** For herd: the field, who guards which side, and the sheep. */
@@ -74,6 +75,8 @@ export interface TaskSpec {
   /** For spotlight: the person behind each option, and whether their card, role or bag helps. */
   people?: string[];
   marks?: ("up" | "down" | "")[];
+  /** For spotlight: why each person gets ▲ or ▼ ("▲ Tierfreundin"), "" when nothing applies. */
+  why?: string[];
   /** Who acts (roll, item, dialogue): shown on the TV. */
   actor?: string;
   /** For dialogue: who is spoken to. */
@@ -112,6 +115,8 @@ export interface Herd {
   /** How long a running sheep needs to the edge of the field (game ms; real ms for the TV). */
   runMs: number;
   runRealMs: number;
+  /** Per sheep: how long it runs compared to runMs (later sheep are quicker, 0.5 = twice as fast). */
+  pace?: number[];
   /** After a tap the dog needs this long before it can run again (game ms; real ms for phones). */
   restMs: number;
   restRealMs: number;

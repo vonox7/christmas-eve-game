@@ -9,7 +9,9 @@ import "@fontsource/atkinson-hyperlegible/700.css";
 import { DEMO, runDemo } from "./demo.ts";
 import { connect, cubeHtml, esc, medallion, type Connection } from "./net.ts";
 import type { ClientPlayer, ClientState, Current, TaskView } from "./types.ts";
+import { appleEmoji } from "./emoji.ts";
 
+appleEmoji();
 const app = document.getElementById("app")!;
 const header = document.getElementById("me")!;
 let S: ClientState | null = null;
@@ -242,10 +244,11 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
         `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}"><span class="letter">${LETTERS[i]}</span><span>${tagged(o, c.tags?.[i])}</span></button>`).join("")}</div>`;
     case "spotlight":
       if (c.done.includes(p.id)) return waitDone(c, "Deine Stimme zählt!");
-      return `${prompt}<p class="lead small">▲ hilft · ▼ macht es schwerer</p><div class="list">${(c.people ?? []).map((id, i) => {
+      return `${prompt}${c.marks?.some(Boolean) ? `<p class="lead small">▲ hilft · ▼ macht es schwerer</p>` : ""}<div class="list">${(c.people ?? []).map((id, i) => {
         const o = P(id);
         const mark = c.marks?.[i];
-        return `<button class="btn person" data-act="pick" data-step="${c.id}" data-v="${i}">${o ? medallion(o, "small") : ""}<span>${esc(o?.name ?? "")}<span class="info">${esc(o?.roleName ?? "")}${o?.trait ? ` · ${esc(o.trait.name)}` : ""}</span></span>${mark ? `<span class="mark ${mark}">${mark === "up" ? "▲" : "▼"}</span>` : ""}</button>`;
+        const why = c.why?.[i];
+        return `<button class="btn person" data-act="pick" data-step="${c.id}" data-v="${i}">${o ? medallion(o, "small") : ""}<span>${esc(o?.name ?? "")}<span class="info">${esc(o?.roleName ?? "")}${o?.trait ? ` · ${esc(o.trait.name)}` : ""}</span>${why ? `<span class="info why ${mark}">${esc(why)}</span>` : ""}</span></button>`;
       }).join("")}</div>`;
     case "dialogue":
       return `<div class="card"><div class="kicker">Du sprichst mit ${esc(c.character ?? "")}</div><p class="prompt">${esc(c.prompt)}</p></div>
@@ -320,7 +323,14 @@ function routeScreen(c: TaskView, p: ClientPlayer) {
   const path = `<div class="path">${(c.route ?? []).map((_, i) => `<i class="${i < entries.length ? "on" : ""}">${i < entries.length ? esc(c.options?.[entries[i]] ?? "") : i + 1}</i>`).join("")}</div>`;
   if (who !== p.id) return `${attemptNote(c)}${watch(`${esc(nameOf(who))} ist dran`, `${path}<p class="lead">Helft mit: Wohin geht es als Nächstes?</p>`)}`;
   return `${attemptNote(c)}<div class="card"><div class="kicker">Du bist dran!</div><p class="prompt">Schritt ${entries.length + 1}: Wohin zeigt der Stern?</p></div>${path}
-    <div class="arrows">${(c.options ?? []).map((o, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}">${esc(o)}</button>`).join("")}</div>`;
+    <div class="arrows">${(c.options ?? []).map((o, i) => `<button class="btn" data-act="pick" data-step="${c.id}" data-v="${i}" aria-label="${esc(o)}">${arrowSvg(o)}</button>`).join("")}</div>`;
+}
+
+/** A drawn arrow, so it sits exactly in the middle of its button (font arrows sit too low). */
+function arrowSvg(o: string) {
+  const turn = { "←": -90, "↑": 0, "→": 90 }[o];
+  if (turn === undefined) return esc(o);
+  return `<svg viewBox="0 0 40 40" width="56" height="56" aria-hidden="true"><g transform="rotate(${turn} 20 20)"><path d="M20 34V8M9 18L20 7l11 11" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
 }
 
 function endScreen(s: ClientState, p: ClientPlayer) {
