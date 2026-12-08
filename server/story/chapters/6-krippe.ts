@@ -7,10 +7,10 @@ import type { StoryNode } from "../types.ts";
 export const chapter6: StoryNode[] = [
   { id: "c6.title", kind: "title", chapter: 6, title: "An der Krippe", subtitle: "Alle kommen zusammen", next: "c6.room" },
   { id: "c6.room", kind: "branch", cases: [{ if: { flag: "cozy" }, next: "c6.cozy" }], else: "c6.plain" },
-  { id: "c6.cozy", kind: "say", next: "c6.boy_check", lines: [
+  { id: "c6.cozy", kind: "say", next: "c6.boy_check", effects: [{ log: "Im warmen Stall kamen alle zusammen, und in der Krippe schlief das Kind." }], lines: [
     N("Im Stall ist es warm und hell. Alle, die heute unterwegs waren, sind hier versammelt: Maria und Josef, die Hirten, die Sterndeuter. Und in der Krippe schläft das Kind."),
   ] },
-  { id: "c6.plain", kind: "say", next: "c6.boy_check", lines: [
+  { id: "c6.plain", kind: "say", next: "c6.boy_check", effects: [{ log: "Im engen Stall kamen alle zusammen, und in der Krippe schlief das Kind." }], lines: [
     N("Im Stall ist es eng und ein bisserl zugig. Aber alle sind da: Maria und Josef, die Hirten, die Sterndeuter. Und in der Krippe schläft das Kind."),
   ] },
   { id: "c6.boy_check", kind: "branch", cases: [{ if: { flag: "boy_friend" }, next: "c6.boy" }], else: "c6.ox_check" },
@@ -19,11 +19,11 @@ export const chapter6: StoryNode[] = [
     C(JAKOB, "Das ist für das Kind. Weil ihr so gut zu mir wart."),
   ] },
   { id: "c6.ox_check", kind: "branch", cases: [{ if: { flag: "ox_friend" }, next: "c6.ox" }], else: "c6.donkey_check" },
-  { id: "c6.ox", kind: "say", next: "c6.donkey_check", lines: [
+  { id: "c6.ox", kind: "say", next: "c6.donkey_check", effects: [{ log: "Der Ochs wärmte das Kind mit seinem Atem." }], lines: [
     N("Der Ochs legt sich ganz nah an die Krippe und wärmt das Kind mit seinem Atem."),
   ] },
   { id: "c6.donkey_check", kind: "branch", cases: [{ if: { flag: "donkey_friend" }, next: "c6.donkey" }], else: "c6.song" },
-  { id: "c6.donkey", kind: "say", next: "c6.song", lines: [
+  { id: "c6.donkey", kind: "say", next: "c6.song", effects: [{ log: "Der Esel hielt Wache neben der Krippe." }], lines: [
     N("Und der Esel? Der stellt sich gleich daneben und passt auf, dass der Ochs nicht zu nah kommt. Ein bisserl eifersüchtig ist er nämlich auch."),
   ] },
   { id: "c6.song", kind: "song", song: "come_little_children", next: "c6.verse_gifts" },

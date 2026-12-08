@@ -57,6 +57,8 @@ export function check(g: Game, players: number): string[] {
   // Nothing technical is read aloud.
   for (const s of g.stats.spoken) if (/\{|\}|undefined|null|NaN|\[object/.test(s.text)) out.push(`odd line: ${s.text}`);
   if ((g.keepsake?.story.length ?? 0) < 100) out.push("keepsake too short");
+  // The keepsake tells something from every chapter.
+  for (const c of g.chapters) if (!c.lines.length) out.push(`keepsake says nothing about ${c.title}`);
   const minutes = g.stats.estimatedMs / 60000;
   if (minutes < 18 || minutes > 55) out.push(`estimated ${Math.round(minutes)} minutes`);
   return out;

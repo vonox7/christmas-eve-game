@@ -169,27 +169,23 @@ export function sceneLayers(id: string): Layers {
   }
 }
 
-/** Sheep to count, scattered over the field (deterministic per count). */
-/** The flock for the counting game. While counting, the sheep wander about (harder to count). */
+/** The flock for the counting game (deterministic per count). While counting, the sheep stroll a little. */
 export function sheepFlock(n: number, moving = false): string {
   const r = rng(n * 131 + 7);
-  const placed: [number, number][] = [];
+  // Spots on a staggered grid of three rows (above the player strip), each sheep on its own spot
+  // and a little off it, so none hides another and every sheep can be counted.
+  const cols = 12, rows = 3, spots: [number, number][] = [];
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) spots.push([150 + (col + (row % 2) * 0.5) * 132, 570 + row * 112]);
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
   let out = "";
-  for (let i = 0; i < n; i++) {
-    let x = 0, y = 0, tries = 0;
-    do {
-      x = 140 + r() * (W - 280);
-      // Above the player strip at the bottom of the TV, so every sheep can be counted.
-      y = 540 + r() * 260;
-      tries++;
-    } while (tries < 60 && placed.some(([a, b]) => Math.abs(a - x) < 110 && Math.abs(b - y) < 70));
-    placed.push([x, y]);
-    const s = 0.75 + (y - 540) / 260 * 0.5;
+  spots.slice(0, n).sort((a, b) => a[1] - b[1]).forEach(([sx, sy], i) => {
+    const x = sx + (r() - 0.5) * 36, y = sy + (r() - 0.5) * 24;
+    const s = 0.72 + (y - 560) / 240 * 0.3;
     const flip = r() > 0.5 ? 1 : -1;
-    // Each sheep strolls a bit in the direction it faces, then back, at its own pace.
-    const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (90 + r() * 240))}px;--dy:${Math.round((r() - 0.5) * 60)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
+    // Each sheep strolls a little in the direction it faces, then back, at its own pace.
+    const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (25 + r() * 40))}px;--dy:${Math.round((r() - 0.5) * 16)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
     out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s"><g transform="translate(${Math.round(x)} ${Math.round(y)}) scale(${s.toFixed(2)})">${woolSheep(flip)}</g></g></g>`;
-  }
+  });
   return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${WOOL_DEFS}${out}</svg>`;
 }
 

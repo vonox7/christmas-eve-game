@@ -11,10 +11,10 @@ export const chapter4: StoryNode[] = [
   ] },
   { id: "c4.count", kind: "challenge", challenge: "sheepCount", success: "c4.counted", fail: "c4.recount" },
   { id: "c4.counted", kind: "say", next: "c4.bread", lines: [
-    N("Gut gezählt! Und genau deshalb fällt es auf: Das kleine schwarze Schaf fehlt."),
+    N("Gut gezählt! Die Herde ist vollzählig, kein Schaf zu wenig und keines zu viel. Das merkt ihr euch."),
   ] },
   { id: "c4.recount", kind: "say", next: "c4.bread", lines: [
-    N("Weil sich niemand einig ist, wird noch einmal gezählt, Schaf für Schaf. Und dabei merken alle: Das kleine schwarze Schaf fehlt wirklich."),
+    N("Weil sich niemand einig ist, wird noch einmal gezählt, Schaf für Schaf. Am Ende stimmt es: Die Herde ist vollzählig."),
   ] },
   { id: "c4.bread", kind: "branch", cases: [{ if: { flag: "inn_friend" }, next: "c4.maid" }], else: "c4.cold_check" },
   { id: "c4.maid", kind: "say", next: "c4.cold_check", effects: [{ gain: "brot" }, { log: "Die Wirtin Rahel schickte warmes Brot aufs Feld." }], lines: [
@@ -42,7 +42,7 @@ export const chapter4: StoryNode[] = [
   ] },
   { id: "c4.find", kind: "challenge", challenge: "herding", success: "c4.found", fail: "c4.found_late" },
   { id: "c4.found", kind: "say", next: "c4.jakob", lines: [
-    N("Alle Schafe sind wieder im Pferch, und eines ist sogar zu viel: ein kleines schwarzes. Da kommt ein Hirtenbub angelaufen, ganz außer Atem. Es ist seines, und ihr habt es für ihn eingefangen."),
+    N("Alle Schafe sind wieder im Pferch, und eines ist sogar zu viel: ein kleines schwarzes. Gut, dass ihr vorhin so genau gezählt habt! Da kommt ein Hirtenbub angelaufen, ganz außer Atem. Es ist seines, und ihr habt es für ihn eingefangen."),
   ] },
   { id: "c4.found_late", kind: "say", next: "c4.jakob", lines: [
     N("Der alte Hund bringt alle Schafe zurück, und eines zu viel: ein kleines schwarzes. Ein Hirtenbub kommt angelaufen und drückt es an sich. Es ist seines."),

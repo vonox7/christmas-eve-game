@@ -113,12 +113,16 @@ function show(key: string, cls: string, html: string) {
   stageHtml = html;
 }
 
+let recapTask = "", recapSay = "";
+
 /** Moves the sheep on the herding field to their current state; a fetched sheep makes the dog bark. */
-function syncHerd(h: Herd) {
+function syncHerd(h: Herd, fresh: boolean) {
+  // A field that was just drawn (the TV page opened mid-game) puts every sheep straight where it is.
+  if (fresh) overlay.classList.add("instant");
   h.sheep.forEach((x, i) => {
     const el = overlay.querySelector<SVGGElement>(`#hs${i}`);
     if (!el || el.dataset.state === x.state) return;
-    if (x.state === "back") {
+    if (x.state === "back" && !fresh) {
       const bark = overlay.querySelector<SVGTextElement>(`#bark${x.side}`);
       bark?.classList.remove("on");
       void bark?.getBoundingClientRect();
@@ -135,6 +139,7 @@ function syncHerd(h: Herd) {
     el.dataset.state = x.state;
     if (fleeing) el.style.transform = el.style.animation = "";
   });
+  if (fresh) requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.remove("instant")));
   // The side a sheep is running to lights up, so its guard knows it is their turn.
   h.sides.forEach((_, side) => overlay.querySelector(`#side${side}`)?.classList.toggle("alert", h.sheep.some((x) => x.side === side && x.state === "run")));
 }
@@ -148,13 +153,15 @@ function fitHerdLabels() {
   });
 }
 
-function setOverlay(key: string, html: string) {
-  if (overlay.dataset.k === key) return;
+/** Replaces the task overlay; true when it was drawn anew. */
+function setOverlay(key: string, html: string): boolean {
+  if (overlay.dataset.k === key) return false;
   overlay.dataset.k = key;
   overlay.innerHTML = html;
   // Herding has a field of its own that covers the scene, and needs the whole screen.
   document.body.classList.toggle("herding", key.startsWith("herd"));
   if (key.startsWith("herd")) fitHerdLabels();
+  return true;
 }
 
 function renderStage(s: ClientState) {
@@ -166,8 +173,8 @@ function renderStage(s: ClientState) {
   else if (t?.control === "herd" && t.herd) {
     const h = t.herd;
     const guards = h.sides.map((_, side) => t.assignees.filter((id) => h.guard[id] === side).map((id) => P[id]?.name ?? ""));
-    setOverlay(`herd${t.id}`, herdField(h.sheep.map((x) => x.side), guards, h.runRealMs));
-    syncHerd(h);
+    const fresh = setOverlay(`herd${t.id}`, herdField(h.sheep.map((x) => x.side), guards, h.runRealMs));
+    syncHerd(h, fresh);
   }
   else setOverlay("", "");
 
@@ -177,7 +184,9 @@ function renderStage(s: ClientState) {
     case "title":
       return show(key, "title-card", `<div class="num">Kapitel ${c.chapter} von 6</div><h1>${esc(c.title)}</h1><p>${esc(c.subtitle)}</p>${mapHtml(c.marks)}`);
     case "say": {
-      const recap = s.lastTask ? taskResultHtml(s.lastTask) : "";
+      // The verdict of the last task shows with the first line after it, not with every line that follows.
+      if (s.lastTask && s.lastTask.id !== recapTask) { recapTask = s.lastTask.id; recapSay = c.id; }
+      const recap = s.lastTask && c.id === recapSay ? taskResultHtml(s.lastTask) : "";
       if (c.voice === "player") {
         const p = P[c.speakerId ?? ""];
         return show(key, "card caption own", `<div class="tag player">${esc(p?.name ?? "")} als ${esc(c.who)}</div><p class="say player">„${esc(c.text)}“</p>`);
@@ -295,7 +304,7 @@ function renderTask(c: TaskView) {
     case "dialogue":
       return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p><div class="sub">${esc(actor?.name ?? "")} sucht am Handy aus, was ${esc(actor?.roleName ?? "")} zu ${esc(c.character ?? "")} sagt.</div>`);
     case "item":
-      return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="sub">Würfeln, oder ein passendes Ding einsetzen: ${esc((c.options ?? []).slice(1).join(", "))}</div>`);
+      return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="sub">${esc(actor?.name ?? "")} entscheidet am Handy:</div><div class="item-opts">${(c.options ?? []).map((o) => `<span>${esc(o)}</span>`).join("")}</div>`);
     case "roll":
       return show(key, "card", `${actorRow}<p class="prompt">${esc(c.prompt)}</p>${rollInfoHtml(c)}<div class="dice-row">${cubeHtml(null)}</div><div class="sub">${esc(actor?.name ?? "")} würfelt am Handy.</div>`);
     case "gift":
@@ -318,7 +327,8 @@ function renderTask(c: TaskView) {
     case "herd": {
       const h = c.herd!;
       const back = h.sheep.filter((x) => x.state === "back").length, gone = h.sheep.filter((x) => x.state === "gone").length;
-      return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict}<div class="sub">Zurückgeholt: <b>${back}</b> · Entwischt: <b>${gone}</b> (höchstens ${h.allowed})</div>`);
+      // One flat card, so the label of the far side of the field stays visible below it.
+      return show(key, "card floating-prompt herd-card", `<p class="prompt">${esc(c.prompt)}</p><div class="sub herd-line">${tries}${verdict}<span>Zurückgeholt: <b>${back}</b> · Entwischt: <b>${gone}</b> (höchstens ${h.allowed})</span></div>`);
     }
   }
 }

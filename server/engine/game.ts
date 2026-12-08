@@ -317,6 +317,8 @@ export class Game {
       id = step.next;
     }
     this.phase = "end";
+    // A finished evening has nothing to wait for (a game resumed after a restart starts paused).
+    this.paused = false;
     this.keepsake = this.makeKeepsake();
     this.current = { kind: "end", id: this.nextId(), title: this.keepsake.title };
     this.changed();
@@ -594,7 +596,7 @@ export class Game {
     if (lines.intro) await this.say("Gabriel", lines.intro, "gabriel");
     for (let attempt = 1; ; attempt++) {
       await before?.(attempt);
-      const view = await this.task({ ...make(attempt), attempt, attempts: MAX_ATTEMPTS });
+      const view = await this.task({ ...make(attempt), attempt, attempts: MAX_ATTEMPTS }, ok);
       const success = ok(view);
       view.result!.success = success;
       if (success) {
@@ -654,7 +656,8 @@ export class Game {
     });
   }
 
-  async task(spec: TaskSpec): Promise<TaskView> {
+  /** Runs a task. With judge, the result says right away whether it worked, so the TV shows the verdict with it. */
+  async task(spec: TaskSpec, judge?: (v: TaskView) => boolean): Promise<TaskView> {
     return this.step("task", async () => {
       const id = this.nextId();
       const view: TaskView = { ...spec, kind: "task", id, prompt: this.text(spec.prompt), done: [], progress: {}, chain: spec.holder ? [spec.holder] : undefined };
@@ -671,6 +674,10 @@ export class Game {
       this.fillMissing(view);
       view.result = this.result(view);
       if (spec.answer !== undefined) view.result!.answer = spec.answer;
+      if (judge) {
+        view.result!.success = judge(view);
+        if (!view.result!.success && spec.attempt && spec.attempt >= (spec.attempts ?? 1)) view.result!.rescued = true;
+      }
       this.changed();
       return view;
     });
