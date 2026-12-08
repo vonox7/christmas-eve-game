@@ -13,12 +13,10 @@ export function connect(o: {
   onStatus?: (online: boolean) => void;
 }): Connection {
   let ws: WebSocket;
-  let retry = 0;
   const queue: string[] = [];
   function open() {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     ws.onopen = () => {
-      retry = 0;
       o.onStatus?.(true);
       ws.send(JSON.stringify({ t: "hello", as: o.as, token: localStorage.getItem("bethlehem.token") || undefined }));
       while (queue.length) ws.send(queue.shift()!);
@@ -34,7 +32,8 @@ export function connect(o: {
     };
     ws.onclose = () => {
       o.onStatus?.(false);
-      setTimeout(open, Math.min(4000, 400 * 2 ** retry++));
+      // Quick retries: after a restart the server checks for a TV page within a second.
+      setTimeout(open, 500);
     };
   }
   open();

@@ -77,15 +77,24 @@ Keyboard on the computer:
 | Command | What it does |
 | --- | --- |
 | `bun run probe` | A real game where 3 bots fill seats |
-| `bun run sim` | Bots play a whole game fast with a fake TV, voices off (saves to `state/practice/`) |
+| `bun run sim` | Bots play a whole game fast, voices off; press **Los geht's** on the TV page (saves to `state/practice/`) |
 | `bun run sims` | 34 bot games (10 each with 2, 3 and 4 players, 2 each with 5 and 6) |
 | `bun run demo` | Records every screen to `public/demo.json`; view at `/tv?demo=0` (← / → to step) |
 | `bun run check` | Type check and the fast tests |
 | `bun run test:full` | Every test, every kind of party through the whole story (about a minute) |
+| `bun run build` | The whole game as one file in `dist/` (`--all`: for Mac, Windows and Linux) |
 
 ---
 
 ## For developers and agents
+
+### One file to share
+
+`bun run build` packs the server, the TV and phone pages, the voices and the emoji pictures into one
+binary (about 100 MB, mostly the Bun runtime) that runs without Bun or the source. Start it, and
+the TV page opens in Chrome. Saved games (`state/`) and keepsake stories (`stories/`) go into the
+folder next to it. The binary only plays the voices built into it; it never makes new ones.
+`bun run build --all` makes one each for Mac (Apple chips), Windows and Linux.
 
 ### Ground rules
 
@@ -164,7 +173,6 @@ the day's requests for the game itself. The day's count is in `voices/gemini-usa
 | `public/emoji/` | Emoji pictures, made by `bun run emoji` | yes |
 | `state/` | Saved game and `history.json` (bots: `state/practice/`) | no |
 | `stories/` | Keepsake story of every finished evening (HTML and JSON) | no |
-| `cache/` | Local leftovers | no |
 | `.env` | Settings and keys (see `.env.example`) | no |
 
 Settings (`.env` or the environment): `GEMINI_API_KEY`, `GEMINI_RPM`, `GEMINI_RPD`,

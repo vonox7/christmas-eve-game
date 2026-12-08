@@ -18,13 +18,12 @@ import { ITEMS, itemById, SONG_GIFT } from "./story/items.ts";
 import { nodeLines, resolve, startState } from "./story/rules.ts";
 import type { Gendered, TraitId } from "./story/types.ts";
 import { storyPage, type StoryData } from "./story-page.ts";
+import { HOME, publicFile } from "./paths.ts";
 import { Voice } from "./voice.ts";
 import type { Voice as VoiceKind } from "./engine/types.ts";
 import tvPage from "../client/tv.html";
 import phonePage from "../client/phone.html";
 
-const ROOT = join(import.meta.dir, "..");
-const PUBLIC = join(ROOT, "public");
 
 export interface AppOptions {
   port?: number;
@@ -146,7 +145,6 @@ export function createApp(o: AppOptions = {}) {
         if (g.phase === "traits") queueMicrotask(maybeRun);
       },
       onStep: () => save(),
-      onLog: (l) => !o.quiet && console.log(`  · ${l}`),
       onUpcoming: (lines) => voice.ahead(lines),
     });
     bots = new Bots(game, { rng: seededRng(seed * 3), autoSong: o.fakeTv });
@@ -188,7 +186,6 @@ export function createApp(o: AppOptions = {}) {
       for (const [t, id] of data.tokens) tokens.set(t, id);
       newGame(data.game);
       if (data.game.phase === "story") game.paused = true;
-      if (!o.quiet) console.log(`  Saved game found (${data.game.players.length} players, ${data.game.journal.length} steps, ${data.savedAt}). It continues paused: press Space on the TV.\n`);
       maybeRun();
       return true;
     } catch (e) {
@@ -203,7 +200,6 @@ export function createApp(o: AppOptions = {}) {
     const snap = game.snapshot();
     const at = Game.undoIndex(snap.journal);
     if (at < 0) return;
-    if (!o.quiet) console.log(`  ↶ undo: back to step ${at + 1} (${snap.journal[at].k})`);
     snap.journal = snap.journal.slice(0, at);
     snap.phase = "story";
     const wasPaused = game.paused;
@@ -295,7 +291,7 @@ export function createApp(o: AppOptions = {}) {
   }
 
   function saveStory(g: Game) {
-    const dir = join(ROOT, "stories");
+    const dir = join(HOME, "stories");
     mkdirSync(dir, { recursive: true });
     const stamp = new Date().toLocaleString("sv-SE").replace(/[: ]/g, "-");
     const data = storyData(g);
@@ -408,8 +404,8 @@ export function createApp(o: AppOptions = {}) {
       if (new URL(req.url).pathname === "/ws") {
         return srv.upgrade(req, { data: { kind: "phone" } }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
-      const path = decodeURIComponent(new URL(req.url).pathname).replace(/\.\.+/g, "");
-      const file = path.startsWith("/music/") || path.startsWith("/emoji/") || path === "/demo.json" ? Bun.file(join(PUBLIC, path)) : null;
+      const at = publicFile(decodeURIComponent(new URL(req.url).pathname));
+      const file = at ? Bun.file(at) : null;
       return file && (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
     },
     websocket: {

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Voice as VoiceKind } from "./engine/types.ts";
+import { COMPILED, VOICES } from "./paths.ts";
 
 export interface Cast {
   /** Gemini voice id: native German voices from the voice library (GET /v1beta/voices?language_code=de-DE). */
@@ -177,16 +178,18 @@ export class Voice {
     this.engine = o.engine ?? (env === "off" ? "off" : "gemini");
     this.model = o.model ?? process.env.GEMINI_TTS_MODEL ?? "gemini-3.8-flash-tts";
     // The voices come with the game (voices/, in git): they cost money and Gemini's daily limit.
-    this.dir = o.dir ?? join(import.meta.dir, "..", "voices");
+    this.dir = o.dir ?? VOICES;
     this.fetch = o.fetch ?? fetch;
-    mkdirSync(this.dir, { recursive: true });
+    // The binary's voices are built in and read-only: it plays them, it never makes new ones.
+    const readOnly = COMPILED && !o.dir;
+    if (!readOnly) mkdirSync(this.dir, { recursive: true });
     if (this.engine === "off") {
       this.enabled = this.canMake = false;
       this.label = "off";
     } else {
       const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
       this.o.apiKey = key;
-      this.canMake = !!key;
+      this.canMake = !!key && !readOnly;
       this.enabled = this.canMake || this.shipped() > 0;
       this.label = this.canMake
         ? `Gemini (${this.model}), a line without voice is shown to read aloud`

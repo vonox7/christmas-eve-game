@@ -13,7 +13,8 @@
     "prerender": "bun run scripts/prerender.ts",
     "test": "bun test",
     "test:full": "STORY_FULL=1 bun test",
-    "check": "tsc -p . && bun test"
+    "check": "tsc -p . && bun test",
+    "build": "bun run scripts/build.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.1",

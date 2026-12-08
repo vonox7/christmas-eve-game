@@ -5,6 +5,7 @@
 // Only these two carols exist in the game, on purpose.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { HOME } from "../paths.ts";
 
 export interface Verse {
   ref: string;
@@ -43,7 +44,7 @@ export const VERSES: Record<string, Verse> = {
 };
 
 /** Texts from bible.local.json replace the built-in ones, verse by verse. */
-const LOCAL = join(import.meta.dir, "..", "..", "bible.local.json");
+const LOCAL = join(HOME, "bible.local.json");
 if (existsSync(LOCAL)) {
   try {
     const own = JSON.parse(readFileSync(LOCAL, "utf8")) as Record<string, Partial<Verse>>;
