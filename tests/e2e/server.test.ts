@@ -203,16 +203,19 @@ describe("server end to end", () => {
     expect(html).toContain(tv.state!.keepsake!.title.replace(/&/g, "&amp;"));
 
     // Voices: lines were rendered ahead during the game, and the TV gets audio for any line.
+    // Saving a voice needs ffmpeg; without it (as in CI, which never makes voices) this part is skipped.
     await voice.idle();
-    expect(voice.stats.ahead).toBeGreaterThan(30);
-    expect(voice.stats.failed).toBe(0);
-    const say = heard.find((x) => x.voice === "gabriel")!;
-    const before = ttsCalls;
-    // Gabriel's first line, asked for exactly as the TV does (with its mood).
-    const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: say.voice, who: say.who, text: say.text, mood: say.mood ?? "" })}`);
-    expect(audio.status).toBe(200);
-    expect(audio.headers.get("content-type")).toBe("audio/webm");
-    expect(ttsCalls).toBe(before); // was rendered ahead: straight from the cache
+    if (Bun.which("ffmpeg")) {
+      expect(voice.stats.ahead).toBeGreaterThan(30);
+      expect(voice.stats.failed).toBe(0);
+      const say = heard.find((x) => x.voice === "gabriel")!;
+      const before = ttsCalls;
+      // Gabriel's first line, asked for exactly as the TV does (with its mood).
+      const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: say.voice, who: say.who, text: say.text, mood: say.mood ?? "" })}`);
+      expect(audio.status).toBe(200);
+      expect(audio.headers.get("content-type")).toBe("audio/webm");
+      expect(ttsCalls).toBe(before); // was rendered ahead: straight from the cache
+    }
     expect((await fetch(`${base}/speak?kind=gabriel&text=`)).status).toBe(400);
 
     // A new game resets everything.
