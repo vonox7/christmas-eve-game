@@ -200,8 +200,9 @@ Settings (`.env` or the environment): `VOICE_ENGINE` (`gemini` default, `macos`,
 `GEMINI_API_KEY`, `GEMINI_RPM`, `GEMINI_RPD`, `GEMINI_TTS_MODEL`, `PORT` (3000). For practice runs:
 `BOTS` (bots filling seats), `FAKE_TV`, `FAST` (quicker timers), `DEV` (rebuilds the pages on change).
 
-### Credits
+### Licence and credits
 
+- The game's code and texts: MIT (see `LICENSE`).
 - Bible text: Menge-Bibel (Hermann Menge, 1939), public domain. Carols: traditional, public domain.
 - Emoji pictures: Apple, via `emoji-datasource-apple`. Apple's artwork is not freely licensed: fine
   for playing at home, but think twice before publishing this repository openly.
