@@ -113,7 +113,7 @@ input.name:focus { border-color: var(--gold); }
 .card .kicker { color: #8a5a12; }
 
 /* game master menu: small, out of the way */
-.menu-btn { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; border-radius: 50%; font-size: 24px; line-height: 1; color: rgba(247, 238, 219, .55); background: rgba(255, 255, 255, .06); }
+.menu-btn { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; font-size: 24px; line-height: 1; color: rgba(247, 238, 219, .55); background: rgba(255, 255, 255, .06); }
 /* challenges */
 .secret { text-align: center; }
 .secret .word { font: 700 44px var(--display); color: #8a2c12; margin: 6px 0 10px; letter-spacing: .02em; }
@@ -125,7 +125,11 @@ input.name:focus { border-color: var(--gold); }
 .arrows .btn svg { display: block; }
 
 /* inventory in the header */
-header .bag { margin-left: auto; display: flex; gap: 4px; font-size: 26px; background: rgba(255, 255, 255, .08); padding: 4px 10px; border-radius: 99px; margin-right: 44px; }
+/* Same height and line as the ⋯ button next to it (or in its place on Mama's and Papa's phones). */
+header .bag { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 64px; height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 26px; line-height: 1; background: rgba(255, 255, 255, .08); padding: 0 8px; border-radius: 99px; }
+header .bag .emo { vertical-align: 0; display: block; height: 28px; }
+body.simple header .bag { right: 12px; }
+header { padding-right: 130px; }
 /* packing */
 .items { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: 18px; background: #fffaf0; color: var(--ink); text-align: center; box-shadow: 0 4px 0 #d6c19a, 0 8px 18px rgba(0, 0, 0, .25); border: 3px solid transparent; }

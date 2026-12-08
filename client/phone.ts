@@ -43,6 +43,8 @@ function render() {
     ? `${medallion(p)}<div class="who"><b>${esc(p.name)}</b><small>${esc(p.roleName ?? "Noch ohne Rolle")}${p.trait ? ` · ${esc(p.trait.name)}` : ""}</small></div>${bag(p)}`
     : "";
   const helper = p && !p.simple;
+  // Mama and Papa have no ⋯ button: the bag moves into its corner.
+  document.body.classList.toggle("simple", !!p?.simple);
   const html = (menuOpen && helper ? menuScreen(S) : S.paused && p && S.phase === "story" ? pausedScreen(p) : screen(S, p)) + (helper && !menuOpen ? `<button class="menu-btn" data-act="menu" aria-label="Menü">⋯</button>` : "");
   if (html !== lastHtml) {
     const focused = document.activeElement as HTMLInputElement | null;
