@@ -61,7 +61,9 @@ describe("voice renderer", () => {
     const line = { text: "„Fürchtet euch nicht!“", kind: "gabriel" as const, who: "Gabriel" };
     const file = await v.get(line);
     expect(file).toBeTruthy();
-    expect(String.fromCharCode(...new Uint8Array(await Bun.file(file!).arrayBuffer()).slice(0, 4))).toBe("RIFF");
+    // Kept as Opus in WebM (EBML header), not as Gemini's WAV.
+    expect(file!.endsWith(".webm")).toBe(true);
+    expect([...new Uint8Array(await Bun.file(file!).arrayBuffer()).slice(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
     const c = api.calls[0];
     expect(c.url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
     expect(c.headers["x-goog-api-key"]).toBe("k");

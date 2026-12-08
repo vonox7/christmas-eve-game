@@ -397,7 +397,7 @@ export function createApp(o: AppOptions = {}) {
         if (!voice.enabled) return new Response("No voice engine available (run: bun run check-keys).", { status: 503 });
         if (!text.trim()) return new Response("No text.", { status: 400 });
         const file = await voice.get({ text, kind, who: q.get("who") ?? "", mood: q.get("mood") ?? undefined });
-        return file ? new Response(Bun.file(file), { headers: { "content-type": "audio/wav", "cache-control": "max-age=86400" } }) : new Response("Voice not available.", { status: 502 });
+        return file ? new Response(Bun.file(file), { headers: { "content-type": file.endsWith(".webm") ? "audio/webm" : "audio/wav", "cache-control": "max-age=86400" } }) : new Response("Voice not available.", { status: 502 });
       },
       // Voice showcase: every speaker with voice, style and a sample line.
       "/voices": voicesPage,

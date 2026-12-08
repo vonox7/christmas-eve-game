@@ -6,6 +6,7 @@
 // Upcoming lines are rendered ahead in the background, so most lines play instantly.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Voice as VoiceKind } from "./engine/types.ts";
 
@@ -178,6 +179,22 @@ interface Usage {
 type Need = "live" | "ahead" | "warm";
 const MAX_CHARS = 1500;
 
+/**
+ * Gemini's voices are kept as Opus at 40 kbit/s in WebM: a tenth of the WAV's size and hardly
+ * different to listen to (tested on all lines against AAC, HE-AAC, MP3 and FLAC). Chrome plays it.
+ * Making them needs ffmpeg (brew install ffmpeg); playing them does not.
+ */
+export const OPUS_ARGS = ["-c:a", "libopus", "-b:a", "40k", "-vbr", "on", "-compression_level", "10", "-application", "audio"];
+
+/** Turns a WAV into the Opus file the cache keeps. Returns the error text, or "" if it worked. */
+export async function toOpus(wav: Uint8Array, out: string): Promise<string> {
+  if (!Bun.which("ffmpeg")) return "ffmpeg is missing (brew install ffmpeg), it is needed to save Gemini voices";
+  const proc = Bun.spawn(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "wav", "-i", "pipe:0", ...OPUS_ARGS, "-f", "webm", out], {
+    stdin: wav, stdout: "ignore", stderr: "pipe",
+  });
+  return (await proc.exited) === 0 ? "" : `ffmpeg failed: ${(await new Response(proc.stderr).text()).trim().slice(0, 300)}`;
+}
+
 /** Gemini returns WAV; raw PCM (24 kHz mono s16le) is wrapped just in case. */
 export function toWav(bytes: Uint8Array, sampleRate = 24000): Uint8Array {
   if (bytes.length >= 4 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF") return bytes;
@@ -239,7 +256,9 @@ export class Voice {
       this.o.apiKey = key;
       this.label = `Gemini (${this.model}), a line without voice is shown to read aloud`;
     }
-    this.dir = o.dir ?? join(import.meta.dir, "..", "cache", "voices");
+    // Only Gemini's voices are worth keeping (they cost money and the daily limit). Mac voices are
+    // quick to make again, so they go to a temporary folder that macOS clears by itself.
+    this.dir = o.dir ?? (this.engine === "gemini" ? join(import.meta.dir, "..", "cache", "voices") : join(tmpdir(), "reise-nach-bethlehem-voices"));
     this.fetch = o.fetch ?? fetch;
     mkdirSync(this.dir, { recursive: true });
   }
@@ -260,8 +279,11 @@ export class Voice {
     return { voice: pickMacVoice(MAC_PREFS[macRole(line.kind, line.who)], this.installed) ?? "Anna", rate: macRate(line.kind, line.mood) };
   }
 
+  /** Gemini's voices are kept as Opus (see OPUS_ARGS); Mac voices are quick to make, so they stay WAV. */
+  get ext() { return this.engine === "gemini" ? "webm" : "wav"; }
+
   file(key: string) {
-    return join(this.dir, `${key}.wav`);
+    return join(this.dir, `${key}.${this.ext}`);
   }
 
   /** Whether a line's voice is already on disk. */
@@ -481,7 +503,8 @@ export class Voice {
         const data = audioFrom(await res.json());
         if (!data) return fail("no audio in the response");
         const tmp = `${this.file(key)}.${process.pid}.tmp`;
-        writeFileSync(tmp, toWav(Buffer.from(data, "base64")));
+        const err = await toOpus(toWav(Buffer.from(data, "base64")), tmp);
+        if (err) return fail(err);
         renameSync(tmp, this.file(key));
         const u = this.usage();
         u.count++;

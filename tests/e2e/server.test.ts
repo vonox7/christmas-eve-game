@@ -168,8 +168,9 @@ describe("server end to end", () => {
     // The bots need a moment to take their roles; under load that can be slow.
     await until(() => !tv.state!.canStart);
     tv.send({ t: "start" });
-    // Cards and packing (one thing each), then the story starts by itself.
-    await until(() => tv.state!.phase === "traits");
+    // Cards and packing (one thing each), then the story starts by itself. Packing one thing is so
+    // quick that the TV may never see the packing screen, so wait for the lobby to be over.
+    await until(() => tv.state!.phase !== "lobby");
     expect(new Set(tv.state!.players.map((p) => p.roleId)).size).toBe(4);
     await until(() => tv.state!.phase === "story");
     for (const p of tv.state!.players) expect(p.packed, p.name).toHaveLength(1);
@@ -215,7 +216,7 @@ describe("server end to end", () => {
     // Gabriel's first line, asked for exactly as the TV does (with its mood).
     const audio = await fetch(`${base}/speak?${new URLSearchParams({ kind: say.voice, who: say.who, text: say.text, mood: say.mood ?? "" })}`);
     expect(audio.status).toBe(200);
-    expect(audio.headers.get("content-type")).toBe("audio/wav");
+    expect(audio.headers.get("content-type")).toBe("audio/webm");
     expect(ttsCalls).toBe(before); // was rendered ahead: straight from the cache
     expect((await fetch(`${base}/speak?kind=gabriel&text=`)).status).toBe(400);
 

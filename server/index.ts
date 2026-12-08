@@ -20,4 +20,4 @@ console.log(`
   Phones on the Wi-Fi:       http://${ip}:${app.server.port}
   Voice check:               http://localhost:${app.server.port}/voices
 ${env.BOTS ? `  Practice with ${env.BOTS} bots\n` : ""}`);
-console.log(app.voice.enabled ? `  Voices: ${app.voice.label}, cached in cache/voices/\n` : `  Voices: ${app.voice.engine === "off" ? "off" : app.voice.engine === "gemini" ? "GEMINI_API_KEY missing" : "no German macOS voice found"}: the TV asks to read the lines aloud. Run: bun run check-keys\n`);
+console.log(app.voice.enabled ? `  Voices: ${app.voice.label}${app.voice.engine === "gemini" ? `, kept in cache/voices/${Bun.which("ffmpeg") ? "" : "; ffmpeg is missing, so no new ones can be saved (brew install ffmpeg)"}` : ", made on the spot"}\n` : `  Voices: ${app.voice.engine === "off" ? "off" : app.voice.engine === "gemini" ? "GEMINI_API_KEY missing" : "no German macOS voice found"}: the TV asks to read the lines aloud. Run: bun run check-keys\n`);

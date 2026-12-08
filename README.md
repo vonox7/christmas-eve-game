@@ -46,11 +46,14 @@ All texts are written in advance; nothing else costs money.
 Manage Voices… › German: download Anna, Petra, Helena, Yannick, Markus, Viktor and Martin
 (Premium or Enhanced). The game picks them up automatically; `bun run check-keys` shows which
 speaker gets which voice. There are no Austrian voices on macOS; the Austrian touch is in the words.
+Mac voices are quick to make, so they only go to a temporary folder; `cache/voices/` keeps
+Gemini's voices alone.
 
 **Gemini voices:** Gemini makes at most 10 lines a minute and **100 lines a day** (Tier 1).
 Every line is kept in `cache/voices/` for good (restarts and code changes don't lose it; only a
 line whose text, mood or voice changes is made again), so the evening mostly plays from the
-cache. Run `bun run prerender` (server stopped) on the days before: it makes every likely line,
+cache. The lines are saved as Opus (40 kbit/s WebM): a tenth of a WAV's size and hardly different
+to listen to. Saving them needs ffmpeg (`brew install ffmpeg`); playing them does not. Run `bun run prerender` (server stopped) on the days before: it makes every likely line,
 up to the day's 100, and says what is still missing; run it again the next day. Every change to
 the story's texts means new lines, so only prerender once the story is final. The server also
 fills the cache at every start, but leaves 40 of the day's lines for the game itself. There is no
