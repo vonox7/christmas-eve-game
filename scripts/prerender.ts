@@ -21,7 +21,7 @@ if (!voice.canMake) {
   process.exit(1);
 }
 if (voice.engine === "gemini" && !Bun.which("ffmpeg")) {
-  console.log("Gemini's voices are saved as Opus, which needs ffmpeg: brew install ffmpeg");
+  console.log("Gemini's voices are saved as Opus, which needs ffmpeg (Mac: brew install ffmpeg).");
   process.exit(1);
 }
 const lines = likelyLines();

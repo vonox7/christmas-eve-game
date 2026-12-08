@@ -18,11 +18,10 @@ import { ITEMS, itemById, SONG_GIFT } from "./story/items.ts";
 import { nodeLines, resolve, startState } from "./story/rules.ts";
 import type { Gendered, TraitId } from "./story/types.ts";
 import { storyPage, type StoryData } from "./story-page.ts";
-import { castFor, SAMPLES, Voice } from "./voice.ts";
+import { Voice } from "./voice.ts";
 import type { Voice as VoiceKind } from "./engine/types.ts";
 import tvPage from "../client/tv.html";
 import phonePage from "../client/phone.html";
-import voicesPage from "../client/voices.html";
 
 const ROOT = join(import.meta.dir, "..");
 const PUBLIC = join(ROOT, "public");
@@ -399,16 +398,6 @@ export function createApp(o: AppOptions = {}) {
         const file = await voice.get({ text, kind, who: q.get("who") ?? "", mood: q.get("mood") ?? undefined });
         return file ? new Response(Bun.file(file), { headers: { "content-type": file.endsWith(".webm") ? "audio/webm" : "audio/wav", "cache-control": "max-age=86400" } }) : new Response("Voice not available.", { status: 502 });
       },
-      // Voice showcase: every speaker with voice, style and a sample line.
-      "/voices": voicesPage,
-      "/voices.json": () => Response.json({
-        enabled: voice.enabled, engine: voice.engine, label: voice.label,
-        samples: SAMPLES.map((x) => {
-          if (voice.engine === "gemini") return { ...x, ...castFor(x.kind, x.who, x.mood) };
-          const c = voice.macCast(x);
-          return { ...x, voice: c.voice, style: `Tempo ${c.rate} Wörter pro Minute` };
-        }),
-      }),
       "/story": () => {
         if (!game.keepsake) return new Response("Die Geschichte entsteht gerade noch.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
         return new Response(storyPage(storyData(game)), { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -451,6 +440,8 @@ export function createApp(o: AppOptions = {}) {
     get running() { return running; },
     voice,
     undo,
+    /** How many TV pages are connected. */
+    tvCount,
     stop: () => { clearInterval(statusTimer); game.dispose(); server.stop(true); },
   };
 }

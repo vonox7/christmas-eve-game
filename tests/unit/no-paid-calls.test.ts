@@ -11,6 +11,6 @@ test("no API keys and no voice engine by default", () => {
 test("requests to Gemini and other services fail before leaving the laptop", async () => {
   await expect(fetch("https://generativelanguage.googleapis.com/v1beta/interactions", { method: "POST" })).rejects.toThrow("Tests must not call");
   await expect(fetch("https://api.anthropic.com/v1/messages", { method: "POST" })).rejects.toThrow("Tests must not call");
-  const gemini = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "not-a-real-key" });
+  const gemini = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "not-a-real-key" });
   expect(await gemini.get({ text: "Hallo", kind: "narrator" })).toBeNull();
 });

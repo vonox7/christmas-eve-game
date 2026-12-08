@@ -113,7 +113,7 @@ const fakeGemini = (async () => {
 }) as unknown as typeof fetch;
 
 describe("server end to end", () => {
-  const voice = new Voice({ engine: "gemini", macVoices: [], requestsPerMinute: 100000, apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
+  const voice = new Voice({ engine: "gemini", requestsPerMinute: 100000, apiKey: "test", dir: mkdtempSync(join(tmpdir(), "voices-")), fetch: fakeGemini, concurrency: 4 });
   const app = createApp({
     port: 0, scale: 0.002, bots: 2, seed: 42, saveStories: false, quiet: true, voice,
   });
@@ -132,11 +132,6 @@ describe("server end to end", () => {
       expect(js.status).toBe(200);
       expect((await js.text()).length).toBeGreaterThan(1000);
     }
-    const voices = await (await fetch(`${base}/voices.json`)).json();
-    expect(voices.enabled).toBe(true);
-    expect(voices.samples.length).toBeGreaterThan(5);
-    for (const x of voices.samples) expect(x.style).toContain("German");
-    expect((await fetch(`${base}/voices`)).status).toBe(200);
     expect((await fetch(`${base}/story`)).status).toBe(404); // not written yet
     expect((await fetch(`${base}/../package.json`)).status).toBe(404);
   });

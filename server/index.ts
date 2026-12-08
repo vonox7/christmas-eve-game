@@ -13,15 +13,31 @@ const app = createApp({
   stateDir: join(import.meta.dir, "..", env.BOTS ? "state/practice" : "state"),
 });
 
-const ip = lanAddress();
+const tv = `http://localhost:${app.server.port}/tv`;
 console.log(`
   ★ Die Reise nach Bethlehem
-  TV (this laptop, Chrome):  http://localhost:${app.server.port}/tv
-  Phones on the Wi-Fi:       http://${ip}:${app.server.port}
-  Voice check:               http://localhost:${app.server.port}/voices
+  TV (this computer, Chrome): ${tv}
+  Phones on the Wi-Fi:        http://${lanAddress()}:${app.server.port}
 ${env.BOTS ? `  Practice with ${env.BOTS} bots\n` : ""}`);
-const v = app.voice;
-const voiceNote = v.engine === "macos" ? ", made on the spot"
-  : !v.canMake ? ""
-  : `, kept in voices/${Bun.which("ffmpeg") ? "" : "; ffmpeg is missing, so no new ones can be saved (brew install ffmpeg)"}`;
-console.log(v.enabled ? `  Voices: ${v.label}${voiceNote}\n` : `  Voices: ${v.engine === "off" ? "off" : v.engine === "gemini" ? "voices/ is empty and no GEMINI_API_KEY" : "no German macOS voice found"}: the TV asks to read the lines aloud. Run: bun run check-keys\n`);
+if (app.voice.canMake && app.voice.engine === "gemini" && !Bun.which("ffmpeg")) {
+  console.log("  ffmpeg is missing, so no new Gemini voices can be saved (install ffmpeg).\n");
+}
+
+/** Chrome on this computer, as a command that opens a URL; undefined if it is not found. */
+function chrome(): string[] | undefined {
+  if (process.platform === "darwin") return ["open", "-a", "Google Chrome"];
+  if (process.platform === "win32") return ["cmd", "/c", "start", "", "chrome"];
+  const bin = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"].find((b) => Bun.which(b));
+  return bin ? [bin] : undefined;
+}
+
+// Opens the TV page in Chrome, unless a TV page is already there: after a restart, an open TV
+// page reconnects by itself within a few seconds, and a second one would speak every line twice.
+if (!env.FAKE_TV && !env.NO_BROWSER) {
+  setTimeout(() => {
+    if (app.tvCount() > 0) return;
+    const cmd = chrome();
+    const ok = cmd && Bun.spawnSync([...cmd, tv], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+    if (!ok) console.log(`  Please open ${tv} in Chrome.\n`);
+  }, 5000).unref();
+}

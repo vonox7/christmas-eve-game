@@ -28,7 +28,6 @@ export function validate(graph: Graph, start: string): string[] {
     for (const l of nodeLines(n)) {
       for (const t of texts(l.text)) {
         if (!t.trim()) errors.push(`${id}: empty line`);
-        if (/stille\s+nacht/i.test(t)) errors.push(`${id}: "Stille Nacht" is not allowed`);
         if (/sahne|schlagobers/i.test(t)) errors.push(`${id}: no whipped-cream jokes`);
         if (/\{(?!actor\}|Actor\})[^}]*\}/.test(t)) errors.push(`${id}: unknown placeholder in "${t}"`);
         if (t.length > 260) errors.push(`${id}: line too long (${t.length})`);

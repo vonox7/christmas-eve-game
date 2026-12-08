@@ -1,4 +1,4 @@
-// House rules for the content: German, kind, and never "Stille Nacht".
+// House rules for the content: German and kind.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -37,10 +37,7 @@ function strings(v: unknown, out: string[] = []): string[] {
 }
 
 describe("content", () => {
-  test("no Stille Nacht anywhere in the game", () => {
-    for (const f of [...gameFiles(), ...files(join(ROOT, "client"))]) {
-      expect(/stille\s+nacht/i.test(readFileSync(f, "utf8")), f).toBe(false);
-    }
+  test("the two carols to sing along", () => {
     expect(Object.keys(SONGS).sort()).toEqual(["come_little_children", "o_how_joyfully"]);
   });
   test("no Schlagobers jokes and no mishears any more", () => {

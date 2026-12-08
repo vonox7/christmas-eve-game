@@ -1,14 +1,8 @@
-// Voices for the TV. Two engines:
-//   gemini (default): Gemini text-to-speech with per-line moods. The story's lines come with the
-//          game in voices/ (Opus), so playing needs no key. With GEMINI_API_KEY (paid) the
-//          missing lines are made too; without it, a missing line is shown to read aloud.
-//   macos  (VOICE_ENGINE=macos, free, offline): the Mac's own German voices via `say`.
-//          Free "Premium"/"Enhanced" voices sound much better; they are downloaded once in
-//          System Settings > Accessibility > Read & Speak (bun run check-keys says which).
-// Upcoming lines are rendered ahead in the background, so most lines play instantly.
+// Voices for the TV: Gemini text-to-speech with per-line moods. The story's lines come with the
+// game in voices/ (Opus), so playing needs no key. With GEMINI_API_KEY (paid) missing lines are
+// made too, ahead in the background; without it, a missing line is shown to read aloud.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Voice as VoiceKind } from "./engine/types.ts";
 
@@ -44,68 +38,6 @@ function baseCast(kind: VoiceKind, who: string): Cast {
   return { voice: "de-de-csagent-3", style: `A friendly character in a Christmas play. ${CLEAR}` };
 }
 
-// ------------------------------------------------------------------ macOS voices
-export interface MacCast {
-  /** Full voice name as `say -v '?'` lists it (a bare "Flo" would pick the English Flo). */
-  voice: string;
-  /** Words per minute. */
-  rate: number;
-}
-
-/** Preferred German Mac voices per speaker, best first. Premium/Enhanced ones are free downloads. */
-export const MAC_PREFS = {
-  narrator: ["Anna (Premium)", "Petra (Premium)", "Anna (Enhanced)", "Petra (Enhanced)", "Anna"],
-  gabriel: ["Yannick (Premium)", "Yannick (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Eddy", "Anna"],
-  player: ["Petra (Premium)", "Petra (Enhanced)", "Helena (Premium)", "Helena (Enhanced)", "Sandy", "Anna"],
-  herod: ["Viktor (Premium)", "Viktor (Enhanced)", "Martin (Premium)", "Martin (Enhanced)", "Rocko", "Anna"],
-  donkey: ["Grandpa", "Rocko", "Anna"],
-  woman: ["Helena (Premium)", "Helena (Enhanced)", "Petra (Premium)", "Petra (Enhanced)", "Shelley", "Grandma", "Anna"],
-  innkeeper: ["Martin (Premium)", "Martin (Enhanced)", "Viktor (Premium)", "Viktor (Enhanced)", "Rocko", "Anna"],
-  joseph: ["Markus (Premium)", "Markus (Enhanced)", "Yannick (Premium)", "Yannick (Enhanced)", "Eddy", "Anna"],
-  // Shepherds and wise men: not Viktor, who is Herod in the same station as the wise men.
-  other: ["Martin (Premium)", "Martin (Enhanced)", "Markus (Premium)", "Markus (Enhanced)", "Reed", "Anna"],
-} as const;
-const MAC_RATE = { narrator: 165, gabriel: 180, player: 185, character: 175 } as const;
-
-export type MacRole = keyof typeof MAC_PREFS;
-
-export function macRole(kind: VoiceKind, who = ""): MacRole {
-  if (kind === "narrator" || kind === "gabriel" || kind === "player") return kind;
-  if (/herodes/i.test(who)) return "herod";
-  if (/esel/i.test(who)) return "donkey";
-  if (/wirtin|maria|hanna|rahel|frau|hirtin|sterndeuterin/i.test(who)) return "woman";
-  if (/wirt/i.test(who)) return "innkeeper";
-  if (/josef/i.test(who)) return "joseph";
-  return "other";
-}
-
-/** German voices installed on this Mac, as `say` names them. */
-export function macVoices(): string[] {
-  if (process.platform !== "darwin") return [];
-  const out = Bun.spawnSync(["say", "-v", "?"]).stdout.toString();
-  return out.split("\n").flatMap((l) => {
-    const m = l.match(/^(.+?)\s+(de_[A-Z]{2})\s+#/);
-    return m ? [m[1].trim()] : [];
-  }).filter((n, i, all) => all.indexOf(n) === i);
-}
-
-/** The installed voice for a preferred name: "Anna" matches "Anna" or "Anna (German (Germany))". */
-export function pickMacVoice(prefs: readonly string[], installed: string[]): string | undefined {
-  for (const p of prefs) {
-    const hit = installed.find((n) => n === p || n.startsWith(`${p} (German`));
-    if (hit) return hit;
-  }
-  return installed.find((n) => /Premium|Enhanced/.test(n)) ?? installed[0];
-}
-
-/** Slower for solemn or tender lines, a bit faster for excited ones. `say` has no other mood control. */
-export function macRate(kind: VoiceKind, mood = ""): number {
-  const base = MAC_RATE[kind];
-  if (/slow|solemn|reverent|tender|calm|whisper|moved|gentle/i.test(mood)) return Math.round(base * 0.88);
-  if (/excited|cheerful|laugh|fast|hurried|proud|relieved/i.test(mood)) return Math.round(base * 1.08);
-  return base;
-}
-
 export interface Line {
   text: string;
   kind: VoiceKind;
@@ -115,13 +47,11 @@ export interface Line {
 }
 
 /** "off": no server voice at all (demo recording, tests). */
-export type Engine = "macos" | "gemini" | "off";
+export type Engine = "gemini" | "off";
 
 export interface VoiceOptions {
-  /** Default: VOICE_ENGINE from .env, else macos. */
+  /** Default: VOICE_ENGINE from .env, else gemini. */
   engine?: Engine;
-  /** macOS only: German voices to choose from (default: what this Mac has installed). */
-  macVoices?: string[];
   apiKey?: string;
   model?: string;
   dir?: string;
@@ -184,13 +114,13 @@ const MAX_CHARS = 1500;
 /**
  * Gemini's voices are kept as Opus at 40 kbit/s in WebM: a tenth of the WAV's size and hardly
  * different to listen to (tested on all lines against AAC, HE-AAC, MP3 and FLAC). Chrome plays it.
- * Making them needs ffmpeg (brew install ffmpeg); playing them does not.
+ * Making them needs ffmpeg; playing them does not.
  */
 export const OPUS_ARGS = ["-c:a", "libopus", "-b:a", "40k", "-vbr", "on", "-compression_level", "10", "-application", "audio"];
 
 /** Turns a WAV into the Opus file the cache keeps. Returns the error text, or "" if it worked. */
 export async function toOpus(wav: Uint8Array, out: string): Promise<string> {
-  if (!Bun.which("ffmpeg")) return "ffmpeg is missing (brew install ffmpeg), it is needed to save Gemini voices";
+  if (!Bun.which("ffmpeg")) return "ffmpeg is missing (on a Mac: brew install ffmpeg), it is needed to save Gemini voices";
   const proc = Bun.spawn(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "wav", "-i", "pipe:0", ...OPUS_ARGS, "-f", "webm", out], {
     stdin: wav, stdout: "ignore", stderr: "pipe",
   });
@@ -223,15 +153,13 @@ function audioFrom(json: any): string | undefined {
 
 export class Voice {
   readonly engine: Engine;
-  /** Voices can be played: Gemini's shipped lines, or Mac voices. */
+  /** Voices can be played: lines in voices/, or a key to make them. */
   readonly enabled: boolean;
-  /** New lines can be made: Gemini with a key, or Mac voices. Without it only shipped lines play. */
+  /** New lines can be made (Gemini key). Without it only the lines in voices/ play. */
   readonly canMake: boolean;
   readonly model: string;
-  /** What the startup line and the /voices page show. */
+  /** What bun run check-keys shows. */
   readonly label: string;
-  /** German macOS voices found on this Mac (the voices, or Gemini's stand-in when it is too slow). */
-  readonly installed: string[] = [];
   readonly stats = { hits: 0, rendered: 0, failed: 0, skipped: 0, ahead: 0, missing: 0, rateWaits: 0, liveMs: [] as number[] };
   private dir: string;
   private fetch: typeof fetch;
@@ -246,20 +174,15 @@ export class Voice {
 
   constructor(private o: VoiceOptions = {}) {
     const env = process.env.VOICE_ENGINE;
-    this.engine = o.engine ?? (env === "macos" || env === "off" ? env : "gemini");
+    this.engine = o.engine ?? (env === "off" ? "off" : "gemini");
     this.model = o.model ?? process.env.GEMINI_TTS_MODEL ?? "gemini-3.8-flash-tts";
-    // Gemini's voices come with the game (voices/, in git): they cost money and the daily limit.
-    // Mac voices are quick to make again, so they go to a temporary folder macOS clears by itself.
-    this.dir = o.dir ?? (this.engine === "gemini" ? join(import.meta.dir, "..", "voices") : join(tmpdir(), "reise-nach-bethlehem-voices"));
+    // The voices come with the game (voices/, in git): they cost money and Gemini's daily limit.
+    this.dir = o.dir ?? join(import.meta.dir, "..", "voices");
     this.fetch = o.fetch ?? fetch;
     mkdirSync(this.dir, { recursive: true });
     if (this.engine === "off") {
       this.enabled = this.canMake = false;
       this.label = "off";
-    } else if (this.engine === "macos") {
-      this.installed = o.macVoices ?? macVoices();
-      this.enabled = this.canMake = this.installed.length > 0;
-      this.label = "macOS voices (free, offline)";
     } else {
       const key = o.apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
       this.o.apiKey = key;
@@ -271,32 +194,19 @@ export class Voice {
     }
   }
 
+  /** A line's file name: changes when its text, voice, style or the model change. */
   key(line: Line): string {
-    return this.keyFor(this.engine, line);
+    const cast = castFor(line.kind, line.who, line.mood);
+    return createHash("sha1").update(JSON.stringify([this.model, cast.voice, cast.style, clean(line.text)])).digest("hex");
   }
-
-  private keyFor(engine: Engine, line: Line): string {
-    const id = engine === "macos"
-      ? ["macos", this.macCast(line).voice, this.macCast(line).rate]
-      : [this.model, castFor(line.kind, line.who, line.mood).voice, castFor(line.kind, line.who, line.mood).style];
-    return createHash("sha1").update(JSON.stringify([...id, clean(line.text)])).digest("hex");
-  }
-
-  /** Which Mac voice and speed a line gets. */
-  macCast(line: Line): MacCast {
-    return { voice: pickMacVoice(MAC_PREFS[macRole(line.kind, line.who)], this.installed) ?? "Anna", rate: macRate(line.kind, line.mood) };
-  }
-
-  /** Gemini's voices are kept as Opus (see OPUS_ARGS); Mac voices are quick to make, so they stay WAV. */
-  get ext() { return this.engine === "gemini" ? "webm" : "wav"; }
 
   file(key: string) {
-    return join(this.dir, `${key}.${this.ext}`);
+    return join(this.dir, `${key}.webm`);
   }
 
   /** How many voices are on disk. */
   shipped() {
-    return readdirSync(this.dir).filter((f) => f.endsWith(`.${this.ext}`)).length;
+    return readdirSync(this.dir).filter((f) => f.endsWith(".webm")).length;
   }
 
   /** Whether a line's voice is already on disk. */
@@ -416,26 +326,9 @@ export class Voice {
     if (!this.canMake) return Promise.resolve(null);
     const existing = this.inflight.get(key);
     if (existing) return existing;
-    const job = (this.engine === "macos" ? this.sayMac(line, key) : this.gemini(line, key, need)).finally(() => this.inflight.delete(key));
+    const job = this.gemini(line, key, need).finally(() => this.inflight.delete(key));
     this.inflight.set(key, job);
     return job;
-  }
-
-  private async sayMac(line: Line, key: string): Promise<string | null> {
-    const { voice, rate } = this.macCast(line);
-    const tmp = `${this.file(key)}.${process.pid}.tmp.wav`;
-    // The text goes in through stdin, so nothing in it can be read as an option.
-    const proc = Bun.spawn(["say", "-v", voice, "-r", String(rate), "-o", tmp, "--file-format=WAVE", "--data-format=LEI16@24000", "-f", "-"], {
-      stdin: new TextEncoder().encode(clean(line.text)), stdout: "ignore", stderr: "pipe",
-    });
-    if ((await proc.exited) !== 0 || !existsSync(tmp)) {
-      this.stats.failed++;
-      console.warn(`[voice] say ${voice} failed: ${(await new Response(proc.stderr).text()).trim()}`);
-      return null;
-    }
-    renameSync(tmp, this.file(key));
-    this.stats.rendered++;
-    return this.file(key);
   }
 
   /**
@@ -542,16 +435,3 @@ export function clean(text: string): string {
 export function saveWav(path: string, bytes: Uint8Array) {
   writeFileSync(path, bytes);
 }
-
-/** Sample lines for the voice showcase page (/voices): one per speaker, as they come up in the game. */
-export const SAMPLES: (Line & { when: string })[] = [
-  { kind: "narrator", when: "Erzählt die Geschichte, liest die Bibelverse", text: "Nazareth, an einem stillen Abend. Maria kehrt den Hof, und hoch oben im Himmel sucht ein Engel verzweifelt nach Empfang." },
-  { kind: "gabriel", who: "Gabriel", when: "Spielleiter: fragt, wer etwas tut, und kommentiert die Würfel", text: "Fürchte dich nicht, Maria! Hallo? Hört man mich? Die Verbindung hier unten ist furchtbar." },
-  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel nach einem Würfelwurf, mit Stimmung", mood: "excited, cheering", text: "Eine Sechs! Der Esel ist so beeindruckt, dass er freiwillig weitergeht." },
-  { kind: "gabriel", who: "Gabriel", when: "Derselbe Engel, andere Stimmung: der Segen am Ende", mood: "tender and solemn, slow and warm", text: "Mögen dir die Worte nie ausgehen, besonders die guten. Und möge im neuen Jahr jemand zuhören, wenn du sie sagst." },
-  { kind: "character", who: "Josef", when: "Josef, flüsternd", mood: "whispering, so as not to wake the baby", text: "Psst. Er schläft endlich. Bitte jetzt keine Engel mehr, nur für fünf Minuten." },
-  { kind: "character", who: "Der Esel", when: "Der Esel auf dem Weg nach Bethlehem", text: "Noch ein Hügel? Ich bin ein Esel, kein Kamel. Na gut. Aber nur, weil Weihnachten ist." },
-  { kind: "character", who: "Wirt Ezechiel", when: "Der Wirt in Bethlehem", text: "Ein Zimmer? Heute? Ganz Bethlehem ist voll bis unters Dach! Höchstens noch der Stall hinten." },
-  { kind: "character", who: "Wirtin Rahel", when: "Die freundliche Wirtin", text: "Ach, ihr Armen, kommt herein. Im Stall ist es warm, und das Heu ist frisch." },
-  { kind: "character", who: "König Herodes", when: "Herodes bei den Sterndeutern", text: "Ein neuer König, sagt ihr? Wie reizend. Sagt mir doch Bescheid, wenn ihr ihn gefunden habt." },
-];
