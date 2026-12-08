@@ -11,16 +11,27 @@ Chrome; everyone plays on their own phone over the home Wi-Fi. No app to install
 
 ## How to Play
 
-You need a computer with [Bun](https://bun.sh) and Chrome, connected to the TV, and phones on the
-same Wi-Fi. Made on a Mac; Windows and Linux should work too.
+You need a computer with Chrome, connected to the TV, and phones on the same Wi-Fi. Made on a
+Mac; Windows and Linux should work too.
+
+**Without installing anything:** download the file for your computer from the
+[latest release](https://github.com/vonox7/christmas-eve-game/releases/latest) and start it.
+Saved games and keepsake stories go into the folder next to it. The files are not signed, so the
+computer asks once:
+- **Mac** (Apple chips): unzip, then double-click. If the Mac refuses, open System Settings →
+  Privacy & Security and click **Open Anyway**.
+- **Windows**: double-click; on the blue warning click **More info** → **Run anyway**.
+- **Linux**: `tar -xzf die-reise-nach-bethlehem-linux.tar.gz && ./die-reise-nach-bethlehem-linux-x64`
+
+**From the source**, with [Bun](https://bun.sh):
 
 ```bash
 bun install && bun run start
 ```
 
 1. The TV page opens in Chrome (otherwise open `http://localhost:3000/tv`). Make it full screen
-   (F11, on a Mac ⌃⌘F) and click once so the TV may play sound. If the computer asks whether `bun`
-   may accept incoming connections, allow it, or the phones can't join.
+   (F11, on a Mac ⌃⌘F) and click once so the TV may play sound. If the computer asks whether the
+   game may accept incoming connections, allow it, or the phones can't join.
 2. Everyone scans the QR code on the TV, types their name and picks a role.
 3. Press **Los geht's** on the TV (or Enter). Everyone draws a personality card and packs one thing;
    the story starts when all are ready.
@@ -95,6 +106,9 @@ binary (about 100 MB, mostly the Bun runtime) that runs without Bun or the sourc
 the TV page opens in Chrome. Saved games (`state/`) and keepsake stories (`stories/`) go into the
 folder next to it. The binary only plays the voices built into it; it never makes new ones.
 `bun run build --all` makes one each for Mac (Apple chips), Windows and Linux.
+Every push to `main` does that on GitHub (`.github/workflows/release.yml`, on a Mac runner so the Mac
+file gets signed): tests, build, and the files of the one release `latest` are replaced, titled
+with the build time.
 
 ### Ground rules
 
