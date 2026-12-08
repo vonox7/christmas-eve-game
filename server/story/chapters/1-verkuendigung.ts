@@ -7,7 +7,7 @@ import type { StoryNode } from "../types.ts";
 export const chapter1: StoryNode[] = [
   { id: "start", kind: "say", next: "party", lines: [
     G("Grüß euch Gott! Ich bin Gabriel, Erzengel, und heute Abend euer Spielleiter. Ich erzähle, ihr entscheidet. Und manchmal entscheidet der Würfel."),
-    G("Jeder von euch hat zwei Dinge eingepackt. Passt gut darauf auf! Man weiß nie, wofür man sie noch braucht."),
+    G("Jeder von euch hat ein Ding eingepackt. Passt gut darauf auf! Unterwegs wird jedes davon gebraucht, versprochen."),
   ] },
   { id: "party", kind: "party", next: "c1.title" },
   { id: "c1.title", kind: "title", chapter: 1, title: "Die Verkündigung", subtitle: "Nazareth, an einem ganz gewöhnlichen Abend", next: "c1.intro" },
@@ -85,9 +85,9 @@ export const chapter1: StoryNode[] = [
     G("Für so eine Reise braucht es einen Esel. Der Esel von Nazareth ist allerdings bekannt für seinen eigenen Kopf."),
   ] },
   { id: "c1.donkey_who", kind: "spotlight", fresh: true, prompt: "Wer holt den Esel aus dem Stall?",
-    help: { traits: ["animal_lover", "foodie"], hinder: ["stubborn", "scaredy"], items: ["honig", "datteln", "wasser"] }, next: "c1.donkey_roll" },
+    help: { traits: ["animal_lover", "foodie"], hinder: ["stubborn", "scaredy"], items: ["honig", "datteln", "wasser", "brot"] }, next: "c1.donkey_roll" },
   { id: "c1.donkey_roll", kind: "roll", prompt: "Kommt der Esel mit?", need: 4,
-    help: { traits: ["animal_lover", "foodie"], hinder: ["stubborn", "scaredy"], items: ["honig", "datteln", "wasser"] },
+    help: { traits: ["animal_lover", "foodie"], hinder: ["stubborn", "scaredy"], items: ["honig", "datteln", "wasser", "brot"] },
     success: "c1.verse", fail: "c1.verse",
     successLines: [N("Der Esel schnuppert, überlegt und trottet dann gutmütig hinterher. Er hat beschlossen, euch zu mögen.")],
     failLines: [C(DONKEY, "Iii-aah!"), N("Der Esel stemmt alle vier Hufe in den Boden. Erst nach einer halben Stunde und viel gutem Zureden kommt er mit. Sichtlich beleidigt.")],

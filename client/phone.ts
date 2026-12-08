@@ -60,7 +60,7 @@ function bag(p: ClientPlayer) {
 function screen(s: ClientState, p: ClientPlayer | undefined): string {
   if (!p) return s.phase === "lobby" ? joinScreen() : rejoinScreen(s);
   if (s.phase === "lobby") return p.roleId && !choosingRole ? lobbyWait(s, p) : roleScreen(s, p);
-  if (s.phase === "traits") return !p.trait ? traitScreen(s, p) : p.packed.length < 2 ? itemScreen(s, p) : packedScreen(s, p);
+  if (s.phase === "traits") return !p.trait ? traitScreen(s, p) : !p.packed.length ? itemScreen(s, p) : packedScreen(s, p);
   if (s.phase === "end" || s.current.kind === "end") return endScreen(s, p);
   return storyScreen(s, p);
 }
@@ -111,7 +111,7 @@ function traitScreen(s: ClientState, p: ClientPlayer) {
 
 function itemScreen(s: ClientState, p: ClientPlayer) {
   return `<div class="kicker">Vor der Reise</div><h1>Was packst du ein?</h1>
-    <p class="lead">Such dir zwei Dinge aus. Jedes gibt es nur einmal. Unterwegs könnt ihr sie brauchen, verlieren oder verschenken.</p>
+    <p class="lead">Such dir ein Ding aus. Jedes gibt es nur einmal, und jedes wird unterwegs gebraucht. Manchmal kann man es auch verschenken.</p>
     <div class="items">${s.items.map((i) => {
       const mine = p.packed.includes(i.id);
       const taken = !!i.takenBy && i.takenBy !== p.id;
@@ -121,12 +121,12 @@ function itemScreen(s: ClientState, p: ClientPlayer) {
 }
 
 function packedScreen(s: ClientState, p: ClientPlayer) {
-  const left = s.players.filter((o) => !o.trait || o.packed.length < 2).map((o) => o.name);
+  const left = s.players.filter((o) => !o.trait || !o.packed.length).map((o) => o.name);
   const items = s.items.filter((i) => p.packed.includes(i.id));
   return `<div class="kicker">Fertig gepackt</div>${traitCard(p.trait!, "mine")}
     <div class="packed">${items.map((i) => `<div class="item mine"><span class="icon">${i.icon}</span><b>${esc(i.name)}</b></div>`).join("")}</div>
     <p class="lead">${left.length ? `Wir warten noch auf ${esc(left.join(", "))}.` : "Gleich geht es los!"}</p>
-    <button class="btn ghost" data-act="unpack">Etwas anderes einpacken</button>`;
+    <button class="btn ghost" data-act="unpack">Doch etwas anderes einpacken</button>`;
 }
 
 function storyScreen(s: ClientState, p: ClientPlayer): string {
@@ -153,7 +153,9 @@ function storyScreen(s: ClientState, p: ClientPlayer): string {
       return watch("", `<div class="caption"><b>${esc(c.who)}</b>${esc(c.text)}</div>${readAloudFooter(c, p)}`);
     }
     case "verse": return watch("", `<div class="caption"><b>${esc(c.ref)}</b>${esc(c.text)}</div>${readAloudFooter(c, p)}`);
-    case "turn": return c.actor === p.id ? `<div class="watch"><span class="tv">⭐</span><h2>Du bist dran!</h2><p class="lead">${esc(c.prompt)}</p></div>` : watch(`${esc(nameOf(c.actor))} ist dran`, `<p class="lead">${esc(c.prompt)}</p>`);
+    case "turn":
+      if (c.item) return c.actor === p.id ? `<div class="watch"><span class="tv">${c.item.icon}</span><h2>Dein Ding hilft!</h2><p class="lead"><b>${esc(c.item.name)}</b></p><p class="lead">${esc(c.prompt)}</p></div>` : watch(`${c.item.icon} ${esc(c.item.name)} von ${esc(nameOf(c.actor))}`, `<p class="lead">${esc(c.prompt)}</p>`);
+      return c.actor === p.id ? `<div class="watch"><span class="tv">⭐</span><h2>Du bist dran!</h2><p class="lead">${esc(c.prompt)}</p></div>` : watch(`${esc(nameOf(c.actor))} ist dran`, `<p class="lead">${esc(c.prompt)}</p>`);
     case "dice": return diceScreen(c, p);
     case "memo": return watch("Schau auf den Fernseher!", `<p class="lead">${esc(c.prompt)}</p>`);
     case "title": return watch(`Kapitel ${c.chapter}: ${esc(c.title)}`, "");
@@ -298,8 +300,8 @@ function taskScreen(c: TaskView, p: ClientPlayer): string {
       return `${prompt}<div class="card"><div class="stepper">
           <button class="btn" data-act="step" data-step="${c.id}" data-v="-1">−</button><div class="val">${v}</div>
           <button class="btn" data-act="step" data-step="${c.id}" data-v="1">+</button>
-          <button class="btn" data-act="step" data-step="${c.id}" data-v="-5">−5</button><div></div>
-          <button class="btn" data-act="step" data-step="${c.id}" data-v="5">+5</button></div></div>
+          <button class="btn" data-act="step" data-step="${c.id}" data-v="-10">−10</button><div></div>
+          <button class="btn" data-act="step" data-step="${c.id}" data-v="10">+10</button></div></div>
         <button class="btn primary" data-act="guess" data-step="${c.id}">Fertig: ${v}</button>`;
     }
   }

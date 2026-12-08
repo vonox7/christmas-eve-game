@@ -3,6 +3,7 @@
 import type { Game } from "./game.ts";
 import type { TaskView } from "./types.ts";
 import { pick, type Rng } from "./util.ts";
+import { ITEMS_EACH } from "../story/items.ts";
 
 export interface BotOptions {
   rng: Rng;
@@ -140,11 +141,11 @@ export class Bots {
             try { g.pickTrait(p.id, pick(this.o.rng, free)); } catch { /* raced with another pick; next react retries */ }
           }
         });
-      } else if (p.packed.length < 2) {
+      } else if (p.packed.length < ITEMS_EACH) {
         const k = `item:${p.id}:${p.packed.length}`;
         this.once(k, () => {
           this.handled.delete(k);
-          if (g.phase !== "traits" || p.packed.length >= 2) return;
+          if (g.phase !== "traits" || p.packed.length >= ITEMS_EACH) return;
           const free = g.freeItems();
           if (free.length) {
             try { g.pickItem(p.id, pick(this.o.rng, free)); } catch { /* raced; next react retries */ }

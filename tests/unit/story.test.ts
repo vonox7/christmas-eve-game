@@ -151,10 +151,15 @@ describe("story rules", () => {
     const s = startState(party());
     const ford = node<"vote">("c2.ford");
     expect(openOptions(ford.options, s)).toEqual([0, 1]); // rope yes, money no
-    const after = apply(ford, s, { kind: "option", index: 1 }).state;
+    // Using the rope at the river keeps it; giving it to Jakob does not.
+    expect(apply(ford, s, { kind: "option", index: 1 }).state.members[0].items).toEqual(["seil", "honig"]);
+    const jakob = node<"vote">("c4.jakob");
+    const gift = jakob.options.findIndex((o) => o.if && "item" in o.if && o.if.item === "seil");
+    const after = apply(jakob, s, { kind: "option", index: gift }).state;
     expect(after.members[0].items).toEqual(["honig"]);
     expect(openOptions(ford.options, after)).toEqual([0]);
-    const slip = apply(node<"say">("c2.slip"), s, { kind: "next" }).state;
+    const bad = { id: "l", kind: "say", lines: [], next: "x", effects: [{ loseOne: true }] } as StoryNode;
+    const slip = apply(bad, s, { kind: "next" }).state;
     expect(slip.members[0].items).toEqual(["seil"]); // the fullest bag loses its last thing
     const maid = { id: "m", kind: "say", lines: [], next: "x", effects: [{ gain: "brot" }, { gain: "decke" }, { gain: "wolle" }, { gain: "salbe" }] } as StoryNode;
     const found = apply(maid, { ...s, actor: "c" }, { kind: "next" }).state;

@@ -49,8 +49,8 @@ export const chapter3: StoryNode[] = [
       C(RAHEL, "Alles? Dann hätt ich was. Einen Stall. Mit Ochs. Der Ochs ist ein bisserl eigen."),
     ] },
     { label: "Wir helfen Ihnen in der Küche.", next: "c3.kitchen" },
-    { label: "Wir zahlen gut.", if: { item: "geld" }, next: "c3.stable", effects: [{ lose: "geld" }, { set: "inn_friend" }], lines: [
-      C(RAHEL, "So viel? Das ist ja viel zu viel. Dafür kriegt ihr den Stall, frisches Stroh und morgen eine Suppe."),
+    { label: "Wir zahlen gut.", if: { item: "geld" }, next: "c3.stable", effects: [{ set: "inn_friend" }], lines: [
+      C(RAHEL, "Zwei Silberlinge? Das ist mehr als genug. Dafür kriegt ihr den Stall, frisches Stroh und morgen eine Suppe."),
     ] },
     { label: "Wir spielen Ihnen ein Lied auf der Flöte.", if: { item: "floete" }, next: "c3.stable", effects: [{ set: "inn_friend" }], lines: [
       C(RAHEL, "Ach, das hat mir schon lang keiner mehr vorgespielt. Ihr kriegt meinen Stall, und morgen eine Suppe."),
@@ -72,11 +72,20 @@ export const chapter3: StoryNode[] = [
     N("Der Stall ist klein und riecht nach Heu. In der Ecke steht ein Ochs und kaut. Er schaut euch an, als wärt ihr ihm eine Erklärung schuldig."),
   ] },
   { id: "c3.prepare", kind: "vote", prompt: "Wie macht ihr den Stall gemütlich?", mark: "Der Stall", options: [
-    { label: "Mit der Decke ein Bett für Maria machen", if: { item: "decke" }, next: "c3.ox", effects: [{ lose: "decke" }, { set: "cozy" }], lines: [
+    { label: "Mit der Decke ein Bett für Maria machen", if: { item: "decke" }, next: "c3.ox", effects: [{ set: "cozy" }], lines: [
       N("Die Decke kommt aufs frische Stroh. Das schönste Bett von ganz Bethlehem."),
     ] },
     { label: "Die Laterne an den Balken hängen", if: { item: "laterne" }, next: "c3.ox", effects: [{ set: "cozy" }], lines: [
       N("Die Laterne hängt am Balken und taucht alles in goldenes Licht."),
+    ] },
+    { label: "Die weiche Wolle in die Krippe legen", if: { item: "wolle" }, next: "c3.ox", effects: [{ set: "cozy" }, { log: "Mit der Wolle wurde die Krippe weich wie eine Wolke." }], lines: [
+      N("Die Wolle kommt unter das Heu in der Krippe. Jetzt liegt man darin wie auf einer Wolke."),
+    ] },
+    { label: "Mit dem Seil eine Wäscheleine für die Windeln spannen", if: { item: "seil" }, next: "c3.ox", effects: [{ set: "cozy" }, { log: "Quer durch den Stall hing eine Wäscheleine für die Windeln." }], lines: [
+      N("Quer durch den Stall hängt jetzt eine Wäscheleine. Die Windeln können kommen. Der Ochs findet das sehr verdächtig."),
+    ] },
+    { label: "Die Kerze anzünden", if: { item: "kerze" }, next: "c3.ox", effects: [{ set: "cozy" }], lines: [
+      N("Die Kerze steht sicher auf einem Stein, weit weg vom Stroh. Ihr kleines Licht macht den ganzen Stall warm."),
     ] },
     { label: "Frisches Stroh aufschütteln", next: "c3.straw_who" },
   ] },
@@ -94,10 +103,10 @@ export const chapter3: StoryNode[] = [
     { label: "Freundlich mit ihm reden", if: { trait: "animal_lover" }, next: "c3.birth", effects: [{ set: "ox_friend" }], lines: [
       N("Nach ein paar freundlichen Worten legt sich der Ochs hin und macht Platz. Er wärmt sogar ein bisserl."),
     ] },
-    { label: "Ihm Honig geben", if: { item: "honig" }, next: "c3.birth", effects: [{ lose: "honig" }, { set: "ox_friend" }], lines: [
-      N("Der Ochs schleckt den Topf blitzblank und ist ab sofort ein ganz anderer Ochs."),
+    { label: "Ihn am Honig schlecken lassen", if: { item: "honig" }, next: "c3.birth", effects: [{ set: "ox_friend" }], lines: [
+      N("Der Ochs schleckt einmal quer über den Honigtopf und ist ab sofort ein ganz anderer Ochs."),
     ] },
-    { label: "Ihm ein Stück Brot geben", if: { item: "brot" }, next: "c3.birth", effects: [{ lose: "brot" }, { set: "ox_friend" }], lines: [
+    { label: "Ihm ein Stück Brot geben", if: { item: "brot" }, next: "c3.birth", effects: [{ set: "ox_friend" }], lines: [
       N("Das Brot verschwindet mit einem Haps. Der Ochs brummt zufrieden und rückt zur Seite."),
     ] },
     { label: "Ihn einfach in Ruhe lassen", next: "c3.birth", lines: [

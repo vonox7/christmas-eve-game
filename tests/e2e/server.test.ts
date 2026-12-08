@@ -52,7 +52,7 @@ function phoneBrain(c: Client, s: ClientState) {
       const taken = new Set(s.players.map((p) => p.trait?.id));
       const free = me.hand.find((t) => t && !taken.has(t.id));
       if (free) c.once(`trait-${free.id}`, () => c.send({ t: "trait", traitId: free.id }));
-    } else if (me.packed.length < 2) {
+    } else if (!me.packed.length) {
       const free = s.items.find((i) => !i.takenBy);
       if (free) c.once(`item-${free.id}`, () => c.send({ t: "item", itemId: free.id }));
     }
@@ -170,8 +170,8 @@ describe("server end to end", () => {
     await until(() => tv.state!.phase === "traits");
     expect(new Set(tv.state!.players.map((p) => p.roleId)).size).toBe(4);
     await until(() => tv.state!.phase === "story");
-    for (const p of tv.state!.players) expect(p.packed, p.name).toHaveLength(2);
-    expect(new Set(tv.state!.players.flatMap((p) => p.packed)).size).toBe(8);
+    for (const p of tv.state!.players) expect(p.packed, p.name).toHaveLength(1);
+    expect(new Set(tv.state!.players.flatMap((p) => p.packed)).size).toBe(4);
 
     // Mama's phone has no operator buttons: the server ignores them too.
     await until(() => tv.state!.current.kind === "say" || tv.state!.current.kind === "task");

@@ -27,8 +27,8 @@ export const chapter2: StoryNode[] = [
     N("Der Weg über den Pass ist steil und steinig. Auf halber Höhe bleibt der Esel stehen und schaut nach oben, als wollte er sagen: Ihr spinnt ja."),
   ] },
   { id: "c2.push", kind: "challenge", challenge: "donkey", success: "c2.top", fail: "c2.slip", successEffects: [{ set: "early" }] },
-  { id: "c2.slip", kind: "say", next: "c2.top", effects: [{ loseOne: true }, { log: "Am Pass ging etwas verloren, aber verletzt hat sich niemand." }], lines: [
-    N("Beim letzten Anlauf rutscht der Esel, und ein Packerl kullert den Hang hinunter. Weg ist es. Schaut am besten gleich nach, was euch fehlt."),
+  { id: "c2.slip", kind: "say", next: "c2.top", effects: [{ log: "Am Pass kullerte der Proviant den Hang hinunter, aber verletzt hat sich niemand." }], lines: [
+    N("Beim letzten Anlauf rutscht der Esel, und der Sack mit dem Proviant kullert den Hang hinunter. Weg ist er. Heute gibt es zum Abendessen nur Erzählungen."),
   ] },
   { id: "c2.top", kind: "say", next: "c2.camp", lines: [
     N("Oben am Pass weht ein kalter Wind. Aber man sieht schon ganz weit hinten die Hügel von Judäa."),
@@ -40,11 +40,11 @@ export const chapter2: StoryNode[] = [
   ] },
   { id: "c2.ford", kind: "vote", prompt: "Wie kommt ihr über den Fluss?", options: [
     { label: "Durch die Furt waten", next: "c2.wade_who" },
-    { label: "Ein Seil über den Fluss spannen", if: { item: "seil" }, next: "c2.camp", effects: [{ lose: "seil" }, { log: "Mit dem Seil kamen alle über den Fluss, sogar der Esel." }], lines: [
-      N("Das Seil wird an zwei Bäumen festgebunden, und alle hanteln sich hinüber, sogar der Esel. Nur das Seil bleibt drüben am Baum hängen."),
+    { label: "Ein Seil über den Fluss spannen", if: { item: "seil" }, next: "c2.camp", effects: [{ log: "Mit dem Seil kamen alle über den Fluss, sogar der Esel." }], lines: [
+      N("Das Seil wird an zwei Bäumen festgebunden, und alle hanteln sich hinüber, sogar der Esel. Zum Schluss wird das Seil wieder eingeholt. Wer weiß, wofür man es noch braucht."),
     ] },
-    { label: "Den Fährmann bezahlen", if: { item: "geld" }, next: "c2.camp", effects: [{ lose: "geld" }, { log: "Der Fährmann bekam den ganzen Geldbeutel." }], lines: [
-      C(FERRYMAN, "Drei Silberlinge pro Person, der Esel zahlt doppelt. Na gut, für euch: alles, was im Beutel ist."),
+    { label: "Den Fährmann bezahlen", if: { item: "geld" }, next: "c2.camp", effects: [{ log: "Der Fährmann brachte alle mit seinem Boot hinüber." }], lines: [
+      C(FERRYMAN, "Drei Silberlinge pro Person, der Esel zahlt doppelt. Einsteigen, und nicht schaukeln!"),
     ] },
   ] },
   { id: "c2.wade_who", kind: "spotlight", prompt: "Wer geht voraus und sucht die seichte Stelle?",
@@ -53,8 +53,8 @@ export const chapter2: StoryNode[] = [
     help: { traits: ["grumbler", "stubborn", "organizer"], hinder: ["scaredy", "unlucky"], items: ["stab"] },
     success: "c2.camp", fail: "c2.camp", successEffects: [{ log: "Durch die Furt kamen alle trocken hinüber." }],
     successLines: [N("Mit sicherem Schritt findet {actor} die Steine unter dem Wasser. Alle kommen trocken hinüber. Fast alle.")],
-    failLines: [N("Platsch! Mitten im Fluss rutscht {actor} aus. Alle werden nass bis auf die Knochen, und das Brot schwimmt davon.")],
-    failEffects: [{ lose: "brot" }, { set: "wet" }, { log: "Am Fluss wurden alle nass bis auf die Knochen." }] },
+    failLines: [N("Platsch! Mitten im Fluss rutscht {actor} aus. Alle werden nass bis auf die Knochen, und Josefs Hut schwimmt davon.")],
+    failEffects: [{ set: "wet" }, { log: "Am Fluss wurden alle nass bis auf die Knochen." }] },
 
   // the shortcut
   { id: "c2.shortcut", kind: "spotlight", prompt: "Wer liest die Karte?",
@@ -71,12 +71,18 @@ export const chapter2: StoryNode[] = [
     N("Am Abend schlagt ihr das Lager auf. Der Esel ist müde und hungrig und lässt den Kopf hängen."),
   ] },
   { id: "c2.feed", kind: "vote", prompt: "Was macht ihr mit dem Esel?", options: [
-    { label: "Ihm Honig geben", if: { item: "honig" }, next: "c2.fire", effects: [{ lose: "honig" }, { set: "donkey_friend" }, { log: "Für den Honig wurde der Esel ein Freund fürs Leben." }], lines: [
+    { label: "Ihm einen Löffel Honig geben", if: { item: "honig" }, next: "c2.fire", effects: [{ set: "donkey_friend" }, { log: "Für einen Löffel Honig wurde der Esel ein Freund fürs Leben." }], lines: [
       C(DONKEY, "Iii-aah!"),
       N("So einen Honig hat der Esel noch nie gekostet. Ab jetzt ist er euer bester Freund."),
     ] },
-    { label: "Die Datteln mit ihm teilen", if: { item: "datteln" }, next: "c2.fire", effects: [{ lose: "datteln" }, { set: "donkey_friend" }, { log: "Der Esel fraß die Datteln aus der Hand und wurde ein Freund." }], lines: [
+    { label: "Ein paar Datteln mit ihm teilen", if: { item: "datteln" }, next: "c2.fire", effects: [{ set: "donkey_friend" }, { log: "Der Esel fraß Datteln aus der Hand und wurde ein Freund." }], lines: [
       N("Der Esel frisst die Datteln aus der Hand und lehnt danach seinen Kopf an euch. Freundschaft geschlossen."),
+    ] },
+    { label: "Ihm ein Stück Brot geben", if: { item: "brot" }, next: "c2.fire", effects: [{ set: "donkey_friend" }, { log: "Ein Stück Brot machte den Esel zum Freund." }], lines: [
+      N("Der Esel kaut lange und genüsslich auf dem Brot herum. Dann stupst er euch an, als wollte er sagen: Mehr davon."),
+    ] },
+    { label: "Ihm frisches Wasser geben", if: { item: "wasser" }, next: "c2.fire", effects: [{ set: "donkey_friend" }, { log: "Nach einem langen Schluck Wasser war der Esel ein Freund." }], lines: [
+      N("Der Esel trinkt und trinkt. Danach wackelt er mit den Ohren und schaut euch richtig dankbar an."),
     ] },
     { label: "Ihm etwas auf der Flöte vorspielen", if: { item: "floete" }, next: "c2.fire", effects: [{ set: "donkey_friend" }, { log: "Bei der Flötenmusik schlief der Esel selig ein." }], lines: [
       N("Bei der ersten Melodie stellt der Esel die Ohren auf. Bei der zweiten schläft er selig ein."),
@@ -91,16 +97,19 @@ export const chapter2: StoryNode[] = [
     successLines: [C(DONKEY, "Iii-aah."), N("Der Esel hört lange zu. Dann stupst er {actor} mit der Nase an. Das heißt bei Eseln: Du bist in Ordnung.")],
     failLines: [N("Der Esel dreht sich um und zeigt euch sein Hinterteil. Gespräch beendet.")],
     successEffects: [{ set: "donkey_friend" }, { log: "Nach einem langen Gespräch war der Esel ein Freund." }] },
-  { id: "c2.fire", kind: "vote", prompt: "Wie macht ihr Feuer?", lines: [
+  { id: "c2.fire", kind: "vote", prompt: "Die Nacht wird kalt. Was tut ihr?", lines: [
     N("Die Nacht wird kalt. Ein Feuer wäre jetzt schön."),
   ], options: [
     { label: "Mit dem Feuerstein", if: { item: "feuerstein" }, next: "c2.night", effects: [{ set: "warm" }, { log: "Am Abend prasselte ein Feuer aus dem Feuerstein." }], lines: [
       N("Zwei Funken, und das Feuer prasselt. Der Feuerstein ist schon ein feines Ding."),
     ] },
-    { label: "Mit der Kerze anzünden", if: { item: "kerze" }, next: "c2.night", effects: [{ lose: "kerze" }, { set: "warm" }, { log: "Die Kerze opferte sich für das Lagerfeuer." }], lines: [
-      N("Die Kerze opfert sich für das große Feuer. Ein heldenhaftes Ende."),
+    { label: "Mit der Kerze anzünden", if: { item: "kerze" }, next: "c2.night", effects: [{ set: "warm" }, { log: "Mit der Kerze war das Lagerfeuer schnell angezündet." }], lines: [
+      N("Die Kerze bringt das Feuer in Gang. Dann wird sie wieder ausgeblasen. Die braucht man sicher noch."),
     ] },
-    { label: "Zwei Hölzer aneinander reiben", next: "c2.fire_who" },
+    { label: "Alle kuscheln sich unter die Decke", if: { item: "decke" }, next: "c2.night", effects: [{ set: "warm" }, { log: "Ohne Feuer, aber unter einer Decke, wurde es eine warme Nacht." }], lines: [
+      N("Ein Feuer gibt es nicht, aber eine Decke. Alle rücken darunter zusammen, sogar der Esel steckt den Kopf herein."),
+    ] },
+    { label: "Ein Feuer machen: zwei Hölzer aneinander reiben", next: "c2.fire_who" },
   ] },
   { id: "c2.fire_who", kind: "spotlight", prompt: "Wer reibt die Hölzer?",
     help: { traits: ["stubborn", "grumbler"], hinder: ["sleepyhead", "unlucky"], groups: ["joseph"] }, next: "c2.rub" },

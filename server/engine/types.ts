@@ -153,7 +153,8 @@ export type Current =
       /** An item was used instead of the dice. */
       item?: { holder: string; name: string; icon: string } }
   /** Someone steps forward (chosen by the group, or by their role). */
-  | { kind: "turn"; id: string; actor: string; prompt: string }
+  /** Someone steps forward; with item, the group chose what their item can do. */
+  | { kind: "turn"; id: string; actor: string; prompt: string; item?: { icon: string; name: string } }
   | { kind: "memo"; id: string; prompt: string; items: string[] }
   | { kind: "song"; id: string; songId: string; title: string; verses: string[][]; /** Verse shown now (0-based). */ verse: number }
   | { kind: "blessing"; id: string; playerId: string; text: string; readAloud?: boolean }

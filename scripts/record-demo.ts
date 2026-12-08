@@ -24,6 +24,7 @@ function keyOf(s: ClientState): string {
       if (c.control === "herd" && !c.result) return `task-herd${c.herd!.sheep.some((x) => x.state === "back") ? "-fetched" : c.herd!.sheep.some((x) => x.state === "run") ? "-running" : ""}`;
       return `task-${c.control}${c.attempt && c.attempt > 1 ? "-retry" : ""}${c.result ? "-result" : c.done.length || Object.keys(c.progress).length || (c.chain?.length ?? 0) > 1 ? "-running" : ""}`;
     case "say": return `say-${c.voice}${s.lastTask ? "-after-task" : ""}`;
+    case "turn": return c.item ? "turn-item" : "turn";
     case "dice": return `dice${c.item ? "-item" : c.dice.length > 1 ? "-two" : ""}-${c.success ? "success" : "fail"}`;
     default: return s.phase === "end" ? `end-${c.kind}` : c.kind;
   }
@@ -40,7 +41,7 @@ function youFor(s: ClientState): string | null {
   if (c.kind === "turn" || c.kind === "dice") return c.actor;
   if (c.kind === "say" && c.speakerId) return c.speakerId;
   if (c.kind === "blessing") return c.playerId;
-  if (s.phase === "traits") return s.players.find((p) => !p.trait || p.packed.length < 2)?.id ?? s.players[0].id;
+  if (s.phase === "traits") return s.players.find((p) => !p.trait || !p.packed.length)?.id ?? s.players[0].id;
   return s.players[0]?.id ?? null;
 }
 
@@ -76,9 +77,9 @@ ws.onmessage = (e) => {
   }
   if (s.phase === "traits") {
     keep("traits-choose", s);
-    const packing = s.players.find((p) => p.trait && p.packed.length < 2);
+    const packing = s.players.find((p) => p.trait && !p.packed.length);
     if (packing) keep("items-choose", s, packing.id);
-    const packed = s.players.find((p) => p.packed.length === 2);
+    const packed = s.players.find((p) => p.packed.length);
     if (packed) keep("items-packed", s, packed.id);
     return;
   }

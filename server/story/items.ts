@@ -1,4 +1,5 @@
-// The things a party can carry. Everyone packs two before the story; each exists only once.
+// The things a party can carry. Everyone packs one before the story; each exists only once,
+// and each is needed in at least three scenes that every game passes through.
 import type { ItemId } from "./types.ts";
 
 export interface Item {
@@ -36,7 +37,7 @@ export const ITEMS: Item[] = [
 /** Line for someone who has nothing left to give. */
 export const SONG_GIFT = "Kein Ding mehr in der Tasche, aber ein Lied. Ganz leise, nur für das Kind.";
 
-export const ITEMS_EACH = 2;
+export const ITEMS_EACH = 1;
 export const MAX_ITEMS = 3;
 
 export function itemById(id: string | undefined): Item | undefined {

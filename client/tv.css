@@ -224,8 +224,9 @@ body.title-shown #chapter { opacity: 0; }
 .dice-row { display: flex; justify-content: center; align-items: center; gap: calc(var(--u) * 3); margin: calc(var(--u) * 2.4) 0 calc(var(--u) * 3); font-size: calc(var(--u) * 10); line-height: 1; }
 .dice .sum { font: 600 calc(var(--u) * 2.6) var(--sans); color: var(--ink-soft); }
 .dice .sum b { color: var(--ink); font-size: calc(var(--u) * 3.4); }
-.dice .used { font: 600 calc(var(--u) * 3) var(--serif); margin: calc(var(--u) * 1) 0; }
+.dice .used, .turn .used { font: 600 calc(var(--u) * 3) var(--serif); margin: calc(var(--u) * 1) 0; }
 .dice .used span { display: block; font-size: calc(var(--u) * 9); line-height: 1.1; }
+.turn .used span { font-size: calc(var(--u) * 6); vertical-align: middle; margin-right: calc(var(--u) * 1); }
 /* picking a person */
 .people-pick { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 2.4); }
 .pp { position: relative; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .3); padding: calc(var(--u) * 1.2); border-radius: calc(var(--u) * 1.2); min-width: calc(var(--u) * 16); }
@@ -241,7 +242,7 @@ body.title-shown #chapter { opacity: 0; }
 /* a player's own sentence */
 .caption.own .say { font-family: var(--serif); font-size: calc(var(--u) * 3.6); text-align: center; }
 
-/* herding: a field of its own over the scene; sheep run from the pen to their side, the dog brings them back */
+/* herding and counting: a field of its own over the scene; sheep run from the pen to their side, the dog brings them back */
 body.herding #strip { display: none; }
 body.herding #overlay-scene { background: linear-gradient(#0a1330 30%, #2f5934 70%); }
 .overlay-svg.herd .lbl.side { font-size: 44px; transition: fill .3s; }

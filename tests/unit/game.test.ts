@@ -5,7 +5,7 @@ import { Bots } from "../../server/engine/bots.ts";
 import { Game } from "../../server/engine/game.ts";
 import { type Herd, isSimple, type TaskSpec, type TaskView } from "../../server/engine/types.ts";
 import { makeClock, seededRng } from "../../server/engine/util.ts";
-import { ITEMS } from "../../server/story/items.ts";
+import { ITEMS, ITEMS_EACH } from "../../server/story/items.ts";
 import type { Graph } from "../../server/story/rules.ts";
 import { NAMES, simulate } from "../helpers.ts";
 
@@ -23,7 +23,7 @@ function ready(g: Game) {
   for (const p of g.players) {
     const taken = new Set(g.players.map((x) => x.traitId));
     g.pickTrait(p.id, p.hand!.find((t) => !taken.has(t))!);
-    for (let k = 0; k < 2; k++) g.pickItem(p.id, g.freeItems()[0]);
+    for (let k = 0; k < ITEMS_EACH; k++) g.pickItem(p.id, g.freeItems()[0]);
   }
 }
 
@@ -104,7 +104,7 @@ describe("personality cards", () => {
 });
 
 describe("packing", () => {
-  test("two things each, every thing only once, tap again to unpack", () => {
+  test("one thing each, every thing only once, another tap swaps, tap again to unpack", () => {
     const g = lobby(2);
     g.startTraits();
     const [a, b] = g.players;
@@ -114,22 +114,21 @@ describe("packing", () => {
     g.pickItem(a.id, "seil");
     expect(() => g.pickItem(b.id, "seil")).toThrow("schon jemand");
     g.pickItem(a.id, "brot");
-    expect(() => g.pickItem(a.id, "honig")).toThrow("Höchstens 2");
-    g.pickItem(a.id, "seil");
-    expect(a.packed).toEqual(["brot"]);
+    expect(a.packed).toEqual(["brot"]); // swapped: the rope is free again
     g.pickItem(b.id, "seil");
     expect(() => g.pickItem(a.id, "gibtsnicht")).toThrow();
+    g.pickItem(a.id, "brot");
+    expect(a.packed).toEqual([]);
     expect(g.allReady()).toBe(false);
     g.pickItem(a.id, "honig");
-    g.pickItem(b.id, "decke");
     expect(g.allReady()).toBe(true);
-    expect(g.freeItems()).toHaveLength(ITEMS.length - 4);
+    expect(g.freeItems()).toHaveLength(ITEMS.length - 2);
   });
-  test("seven players can always pack: there are exactly enough things", () => {
+  test("seven players can always pack, and there is still a choice", () => {
     const g = lobby(7);
     ready(g);
     expect(g.allReady()).toBe(true);
-    expect(g.freeItems()).toEqual([]);
+    expect(g.freeItems()).toHaveLength(ITEMS.length - 7);
   });
 });
 
@@ -341,7 +340,7 @@ describe("the story on a small graph", () => {
     for (let i = 0; i < 2000 && !g.allReady(); i++) await g.clock.sleep(50);
     // Make sure someone has the rope.
     const holder = g.players.find((p) => p.packed.includes("seil"));
-    if (!holder) { const p = g.players[0]; g.pickItem(p.id, p.packed[0]); g.pickItem(p.id, "seil"); }
+    if (!holder) g.pickItem(g.players[0].id, "seil");
     await g.run();
     return g;
   }
@@ -382,7 +381,7 @@ describe("pause, save, undo", () => {
     const done = await simulate({ players: 3, seed: 4 });
     const snap = done.snapshot();
     expect(snap.journal.length).toBeGreaterThan(100);
-    expect(snap.players.every((p) => p.packed.length === 2)).toBe(true);
+    expect(snap.players.every((p) => p.packed.length === ITEMS_EACH)).toBe(true);
 
     // Restore the finished game: it replays without waiting and ends identically.
     const replay = new Game({ clock: makeClock(1), rng: seededRng(1), snapshot: structuredClone(snap) });

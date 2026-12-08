@@ -170,23 +170,44 @@ export function sceneLayers(id: string): Layers {
 }
 
 /** The flock for the counting game (deterministic per count). While counting, the sheep stroll a little. */
-export function sheepFlock(n: number, moving = false): string {
-  const r = rng(n * 131 + 7);
-  // Spots on a staggered grid of three rows (above the player strip), each sheep on its own spot
-  // and a little off it, so none hides another and every sheep can be counted.
-  const cols = 12, rows = 3, spots: [number, number][] = [];
-  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) spots.push([150 + (col + (row % 2) * 0.5) * 132, 570 + row * 112]);
-  for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+/**
+ * The counting field: far too many sheep to count, spread over a night meadow of their own. Where
+ * each one stands is new for every task (seed); near ones are bigger, and they may overlap a little.
+ */
+export function sheepFlock(n: number, moving: boolean, seed: string): string {
+  let h = 7;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = rng(h % 100000 + 1);
+  const scale = (y: number) => 0.5 + (y - 420) / 600 * 0.55;
+  const spots: [number, number][] = [];
+  for (let tries = 0; spots.length < n && tries < 20000; tries++) {
+    const x = 70 + r() * 1780, y = 420 + r() ** 0.8 * 610;
+    // Keep a little room around each sheep (less when it gets crowded), so most stay in sight.
+    const room = 78 * scale(y) * (tries > 8000 ? 0.6 : 1);
+    if (spots.every(([a, b]) => Math.abs(a - x) > room * 1.25 || Math.abs(b - y) > room * 0.55)) spots.push([x, y]);
+  }
   let out = "";
-  spots.slice(0, n).sort((a, b) => a[1] - b[1]).forEach(([sx, sy], i) => {
-    const x = sx + (r() - 0.5) * 36, y = sy + (r() - 0.5) * 24;
-    const s = 0.72 + (y - 560) / 240 * 0.3;
+  spots.sort((a, b) => a[1] - b[1]).forEach(([x, y], i) => {
+    const s = scale(y);
     const flip = r() > 0.5 ? 1 : -1;
     // Each sheep strolls a little in the direction it faces, then back, at its own pace.
-    const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (25 + r() * 40))}px;--dy:${Math.round((r() - 0.5) * 16)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
-    out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.06).toFixed(2)}s"><g transform="translate(${Math.round(x)} ${Math.round(y)}) scale(${s.toFixed(2)})">${woolSheep(flip)}</g></g></g>`;
+    const walk = moving ? ` class="wander" style="--dx:${Math.round(flip * (20 + r() * 45))}px;--dy:${Math.round((r() - 0.5) * 14)}px;--dur:${(4 + r() * 6).toFixed(1)}s;--delay:${(r() * 2).toFixed(1)}s"` : "";
+    out += `<g${walk}><g class="pop" style="animation-delay:${(i * 0.03).toFixed(2)}s"><g transform="translate(${Math.round(x)} ${Math.round(y)}) scale(${s.toFixed(2)})">${woolSheep(flip)}</g></g></g>`;
   });
-  return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${WOOL_DEFS}${out}</svg>`;
+  return `<svg class="overlay-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${FIELD_DEFS}${meadow(131, 400)}${out}</svg>`;
+}
+
+/** Night sky with stars, far hills and a meadow from `top` down (needs FIELD_DEFS). */
+function meadow(seed: number, top: number): string {
+  const r = rng(seed);
+  let bg = `<rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+  for (let i = 0; i < 40; i++) bg += `<circle cx="${Math.round(r() * W)}" cy="${Math.round(r() * (top - 60))}" r="${(1 + r() * 2).toFixed(1)}" fill="#fff6d8" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
+  bg += `<g fill="#152a20">${hills(top - 10, 45, 9, 6)}</g><rect y="${top}" width="${W}" height="${H - top}" fill="url(#meadow)"/>`;
+  for (let i = 0; i < 70; i++) {
+    const x = Math.round(r() * W), y = Math.round(top + 10 + r() * (H - top - 20)), k = 0.6 + (y - top) / (H - top);
+    bg += `<path d="M${x - 9 * k} ${y} l${4 * k} ${-14 * k} M${x} ${y} l0 ${-18 * k} M${x + 9 * k} ${y} l${-4 * k} ${-14 * k}" stroke="#4d7d4a" stroke-width="${(2.5 * k).toFixed(1)}" stroke-linecap="round" opacity=".7"/>`;
+  }
+  return bg;
 }
 
 /** Shared gradients for the drawn sheep: each wool puff is lit from the upper left. */
@@ -231,13 +252,7 @@ export function herdField(sheepSides: number[], guards: string[][], runRealMs: n
   const r = rng(77);
   const cx = 960, cy = 690, rx = 340, ry = 122;
   // Sky, far hills and the meadow.
-  let bg = `<rect width="${W}" height="${H}" fill="url(#sky)"/>`;
-  for (let i = 0; i < 40; i++) bg += `<circle cx="${Math.round(r() * W)}" cy="${Math.round(r() * 280)}" r="${(1 + r() * 2).toFixed(1)}" fill="#fff6d8" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
-  bg += `<g fill="#152a20">${hills(330, 45, 9, 6)}</g><rect y="340" width="${W}" height="${H - 340}" fill="url(#meadow)"/>`;
-  for (let i = 0; i < 70; i++) {
-    const x = Math.round(r() * W), y = Math.round(350 + r() * 720), k = 0.6 + (y - 350) / 720;
-    bg += `<path d="M${x - 9 * k} ${y} l${4 * k} ${-14 * k} M${x} ${y} l0 ${-18 * k} M${x + 9 * k} ${y} l${-4 * k} ${-14 * k}" stroke="#4d7d4a" stroke-width="${(2.5 * k).toFixed(1)}" stroke-linecap="round" opacity=".7"/>`;
-  }
+  let bg = meadow(77, 340);
   // The pen: trampled ground, then a wooden fence whose front half is drawn over the sheep.
   bg += `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#4b4a2c" opacity=".55"/>`;
   const fence = (front: boolean) => {
@@ -282,10 +297,12 @@ export function herdField(sheepSides: number[], guards: string[][], runRealMs: n
     labels += `<text x="${x}" y="${y}" class="lbl side" id="side${i}" style="text-anchor:${anchor}"><tspan class="arrow">${ARROW[i]}</tspan> ${names.join(", ").replace(/[<&]/g, "")}</text>`;
     labels += `<text x="${bark[i][0]}" y="${bark[i][1]}" class="bark" id="bark${i}">Wuff!</text>`;
   });
-  const defs = WOOL_DEFS.replace("</defs>", `<linearGradient id="sky" gradientUnits="userSpaceOnUse" x2="0" y2="340"><stop offset="0" stop-color="#0a1330"/><stop offset="1" stop-color="#243a68"/></linearGradient>`
-    + `<linearGradient id="meadow" x2="0" y2="1"><stop offset="0" stop-color="#1b3424"/><stop offset="1" stop-color="#2f5934"/></linearGradient></defs>`);
-  return `<svg class="overlay-svg herd" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="--run:${runRealMs}ms">${defs}${bg}${fence(false)}${sheepOut}${fence(true)}${labels}</svg>`;
+  return `<svg class="overlay-svg herd" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="--run:${runRealMs}ms">${FIELD_DEFS}${bg}${fence(false)}${sheepOut}${fence(true)}${labels}</svg>`;
 }
+
+/** Wool, night sky and meadow gradients for the drawn fields. */
+const FIELD_DEFS = WOOL_DEFS.replace("</defs>", `<linearGradient id="sky" gradientUnits="userSpaceOnUse" x2="0" y2="340"><stop offset="0" stop-color="#0a1330"/><stop offset="1" stop-color="#243a68"/></linearGradient>`
+  + `<linearGradient id="meadow" x2="0" y2="1"><stop offset="0" stop-color="#1b3424"/><stop offset="1" stop-color="#2f5934"/></linearGradient></defs>`);
 
 /** Small donkey silhouette for the TV's progress road. */
 export function donkeyIcon() {

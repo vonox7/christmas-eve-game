@@ -51,13 +51,13 @@ export const CHALLENGES = {
     success: ["Die Herde ist beisammen! Die Hirten staunen, was für gute Hunde ihr habt.", "Alle wieder im Pferch! Ihr seid echte Hirten."],
   },
   sheepCount: {
-    intro: "Zählt die Schafe auf dem Fernseher! Aber Achtung, sie laufen herum. Wer am Ende höchstens eins daneben liegt, hat gut gezählt.",
+    intro: "Jetzt wird geschätzt! Zum Zählen sind es viel zu viele Schafe, und sie laufen auch noch herum. Jeder tippt am Handy ein, wie viele es sind. Wer höchstens fünf daneben liegt, hat einen echten Hirtenblick.",
     fail: [
-      "Da haben sich ein paar Schafe doppelt zählen lassen. Die Herde läuft noch einmal vorbei, zählt neu!",
-      "Wieder daneben! Die Schafe kichern. Ein letztes Mal, ganz langsam zählen!",
+      "Daneben! Die Schafe drängeln sich zusammen und stellen sich neu auf. Schätzt noch einmal!",
+      "Wieder daneben! Die Schafe kichern. Ein letztes Mal schätzen!",
     ],
-    rescue: "Der älteste Hirte brummt: „Ich weiß es eh. Es sind alle da, bis auf eines.“",
-    success: ["Genau gezählt! Kein Schaf ist euch entwischt.", "Stimmt! Ihr seid geborene Hirten."],
+    rescue: "Der älteste Hirte brummt: „Ich weiß es eh. Es sind alle da, ich kenn jedes beim Namen.“",
+    success: ["Gut geschätzt! Ihr habt einen echten Hirtenblick.", "Fast aufs Schaf genau! Ihr seid geborene Hirten."],
   },
   choir: {
     intro: "Die Engel brauchen Verstärkung. Singt mit, aber alle gleichzeitig! Zählt gemeinsam bis drei, dann tippt alle auf Halleluja.",

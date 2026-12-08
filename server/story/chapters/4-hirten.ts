@@ -1,5 +1,5 @@
-// Chapter 4: the shepherds. Counting sheep, the lost sheep, little Jakob, the angel and the choir.
-// Uses: inn_friend (bread), frozen (cold night). Carries on: boy_friend (ch. 6).
+// Chapter 4: the shepherds. Estimating the flock, the lost sheep, little Jakob, the angel and the choir.
+// Uses: inn_friend (bread), frozen (colder night). Carries on: boy_friend (ch. 6).
 import { C, G, JAKOB, N } from "../lines.ts";
 import type { StoryNode } from "../types.ts";
 
@@ -7,31 +7,38 @@ export const chapter4: StoryNode[] = [
   { id: "c4.title", kind: "title", chapter: 4, title: "Die Hirten", subtitle: "Draußen auf dem Feld", next: "c4.intro" },
   { id: "c4.intro", kind: "say", next: "c4.count", lines: [
     N("Auf den Feldern vor Bethlehem halten Hirten Nachtwache bei ihren Schafen. Es ist kalt, das Feuer ist klein, und jemand zählt zum hundertsten Mal die Herde."),
-    G("Heute Nacht seid ihr alle Hirten. Zählt mit!"),
+    G("Heute Nacht seid ihr alle Hirten. Wie groß ist die Herde?"),
   ] },
   { id: "c4.count", kind: "challenge", challenge: "sheepCount", success: "c4.counted", fail: "c4.recount" },
   { id: "c4.counted", kind: "say", next: "c4.bread", lines: [
-    N("Gut gezählt! Die Herde ist vollzählig, kein Schaf zu wenig und keines zu viel. Das merkt ihr euch."),
+    N("Gut geschätzt! Der alte Hirte zählt zur Sicherheit nach und nickt: Die Herde ist vollzählig, kein Schaf zu wenig und keines zu viel."),
   ] },
   { id: "c4.recount", kind: "say", next: "c4.bread", lines: [
-    N("Weil sich niemand einig ist, wird noch einmal gezählt, Schaf für Schaf. Am Ende stimmt es: Die Herde ist vollzählig."),
+    N("Weil sich niemand einig ist, zählt der alte Hirte selbst nach, Schaf für Schaf. Am Ende stimmt es: Die Herde ist vollzählig."),
   ] },
   { id: "c4.bread", kind: "branch", cases: [{ if: { flag: "inn_friend" }, next: "c4.maid" }], else: "c4.cold_check" },
   { id: "c4.maid", kind: "say", next: "c4.cold_check", effects: [{ gain: "brot" }, { log: "Die Wirtin Rahel schickte warmes Brot aufs Feld." }], lines: [
     N("Da kommt eine Magd über das Feld, mit einem Korb am Arm. Die Wirtin Rahel schickt ihn, weil ihr so freundlich wart: frisches Brot, noch warm."),
   ] },
-  { id: "c4.cold_check", kind: "branch", cases: [{ if: { flag: "frozen" }, next: "c4.cold" }], else: "c4.search" },
-  { id: "c4.cold", kind: "vote", prompt: "Allen ist kalt. Was tut ihr?", lines: [
-    N("Die kalte Nacht von der Reise steckt euch noch in den Knochen. Alle zittern."),
-  ], options: [
+  { id: "c4.cold_check", kind: "branch", cases: [{ if: { flag: "frozen" }, next: "c4.frozen" }], else: "c4.chilly" },
+  { id: "c4.frozen", kind: "say", next: "c4.cold", lines: [
+    N("Die kalte Nacht von der Reise steckt euch noch in den Knochen. Und jetzt pfeift auch noch ein eisiger Wind über das Feld. Alle zittern."),
+  ] },
+  { id: "c4.chilly", kind: "say", next: "c4.cold", lines: [
+    N("Über das Feld pfeift ein eisiger Wind. Das Hirtenfeuer ist nur noch ein Häuferl Glut, und alle reiben sich die Hände."),
+  ] },
+  { id: "c4.cold", kind: "vote", prompt: "Allen ist kalt. Was tut ihr?", options: [
     { label: "Unter der Decke zusammenrücken", if: { item: "decke" }, next: "c4.search", effects: [{ unset: "frozen" }], lines: [
       N("Unter der Decke ist Platz für alle, wenn man nur nah genug zusammenrückt."),
     ] },
-    { label: "Aus der Wolle Pulswärmer stricken", if: { item: "wolle" }, next: "c4.search", effects: [{ lose: "wolle" }, { unset: "frozen" }], lines: [
-      N("Flink sind ein paar Pulswärmer gestrickt. Sie sind schief, aber warm."),
+    { label: "Die Wolle um die kalten Finger wickeln", if: { item: "wolle" }, next: "c4.search", effects: [{ unset: "frozen" }], lines: [
+      N("Jeder bekommt ein Stück Wolle um die Finger. Es schaut lustig aus, aber es ist warm."),
     ] },
-    { label: "Die Hände mit der Salbe einreiben", if: { item: "salbe" }, next: "c4.search", effects: [{ lose: "salbe" }, { unset: "frozen" }], lines: [
+    { label: "Die Hände mit der Salbe einreiben", if: { item: "salbe" }, next: "c4.search", effects: [{ unset: "frozen" }], lines: [
       N("Die Salbe wärmt die Hände, und sie riecht nach Sommer."),
+    ] },
+    { label: "Mit dem Feuerstein das Feuer neu anfachen", if: { item: "feuerstein" }, next: "c4.search", effects: [{ unset: "frozen" }], lines: [
+      N("Ein paar Funken, ein bisserl Reisig, und das Hirtenfeuer lodert wieder. Sogar die Schafe rücken näher."),
     ] },
     { label: "Zusammenrücken und laut singen", next: "c4.search", effects: [{ unset: "frozen" }], lines: [
       N("Ihr rückt zusammen und singt, laut und ein bisserl falsch. Warm wird euch trotzdem."),
@@ -42,7 +49,7 @@ export const chapter4: StoryNode[] = [
   ] },
   { id: "c4.find", kind: "challenge", challenge: "herding", success: "c4.found", fail: "c4.found_late" },
   { id: "c4.found", kind: "say", next: "c4.jakob", lines: [
-    N("Alle Schafe sind wieder im Pferch, und eines ist sogar zu viel: ein kleines schwarzes. Gut, dass ihr vorhin so genau gezählt habt! Da kommt ein Hirtenbub angelaufen, ganz außer Atem. Es ist seines, und ihr habt es für ihn eingefangen."),
+    N("Alle Schafe sind wieder im Pferch, und eines ist sogar zu viel: ein kleines schwarzes. Gut, dass der alte Hirte vorhin so genau nachgezählt hat! Da kommt ein Hirtenbub angelaufen, ganz außer Atem. Es ist seines, und ihr habt es für ihn eingefangen."),
   ] },
   { id: "c4.found_late", kind: "say", next: "c4.jakob", lines: [
     N("Der alte Hund bringt alle Schafe zurück, und eines zu viel: ein kleines schwarzes. Ein Hirtenbub kommt angelaufen und drückt es an sich. Es ist seines."),
@@ -56,8 +63,19 @@ export const chapter4: StoryNode[] = [
     { label: "Ihm die Flöte schenken", if: { item: "floete" }, next: "c4.angel", effects: [{ lose: "floete" }, { set: "boy_friend" }], lines: [
       C(JAKOB, "Eine Flöte! Damit hören mich die Schafe von ganz weit."),
     ] },
+    { label: "Das Gatter mit der Wolle zusammenbinden", if: { item: "wolle" }, next: "c4.angel", effects: [{ set: "boy_friend" }], lines: [
+      N("Ein paar feste Knoten mit der Wolle, und das Gatter hält wieder. Es schaut ein bisserl bunt aus."),
+      C(JAKOB, "So ein schönes Gatter hat sonst keiner!"),
+    ] },
     { label: "Ihm den Hirtenstab schenken", if: { item: "stab" }, next: "c4.angel", effects: [{ lose: "stab" }, { set: "boy_friend" }], lines: [
       C(JAKOB, "Ein richtiger Hirtenstab! Jetzt bin ich ein echter Hirte."),
+    ] },
+    { label: "Ihm die Laterne schenken", if: { item: "laterne" }, next: "c4.angel", effects: [{ lose: "laterne" }, { set: "boy_friend" }], lines: [
+      C(JAKOB, "Eine Laterne! Jetzt seh ich meine Schafe auch in der Nacht."),
+    ] },
+    { label: "Sein aufgeschürftes Knie mit der Salbe verarzten", if: { item: "salbe" }, next: "c4.angel", effects: [{ set: "boy_friend" }], lines: [
+      N("Beim Laufen hat sich Jakob das Knie aufgeschürft. Die Salbe brennt kurz, dann ist alles gut."),
+      C(JAKOB, "Das tut gar nicht mehr weh! Danke!"),
     ] },
     { label: "Ihn trösten", next: "c4.comfort_who" },
   ] },
@@ -98,6 +116,9 @@ export const chapter4: StoryNode[] = [
   { id: "c4.go", kind: "vote", prompt: "Wann geht ihr los?", mark: "Die Schafe", options: [
     { label: "Sofort losrennen", next: "c4.verse", lines: [
       N("Ihr rennt los, so schnell ihr könnt. Die Schafe schauen euch nach. Ein paar laufen einfach hinterher."),
+    ] },
+    { label: "Mit dem Hirtenstab die Schafe in den Pferch treiben", if: { item: "stab" }, next: "c4.verse", lines: [
+      N("Ein paar Schwünge mit dem Hirtenstab, und die Schafe trotten brav in den Pferch. Dann geht es los nach Bethlehem."),
     ] },
     { label: "Erst die Schafe in den Pferch treiben", next: "c4.herd_who" },
   ] },

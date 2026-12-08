@@ -2,6 +2,7 @@ import { rolesFor } from "../server/content/cast.ts";
 import { Bots, type BotOptions } from "../server/engine/bots.ts";
 import { Game } from "../server/engine/game.ts";
 import { makeClock, seededRng } from "../server/engine/util.ts";
+import { ITEMS_EACH } from "../server/story/items.ts";
 
 export const NAMES = ["Anna", "Ben", "Clara", "David", "Eva", "Felix", "Greta"];
 
@@ -48,7 +49,7 @@ export function check(g: Game, players: number): string[] {
   if (g.players.length !== players) out.push(`${g.players.length} players`);
   for (const p of g.players) {
     if (!p.roleId || !p.traitId) out.push(`${p.name} without role or card`);
-    if (p.packed.length !== 2) out.push(`${p.name} packed ${p.packed.length}`);
+    if (p.packed.length !== ITEMS_EACH) out.push(`${p.name} packed ${p.packed.length}`);
     if (p.items.length > 3) out.push(`${p.name} carries ${p.items.length}`);
     if (!g.blessings[p.id]) out.push(`${p.name} has no blessing`);
   }

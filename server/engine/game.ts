@@ -76,7 +76,7 @@ const CHALLENGE_LOG: Record<ChallengeId, [string, string]> = {
   candles: ["Alle Kerzen leuchteten zugleich auf, und Gabriel fand sofort den Weg.", "Gabriel flog ein paar Runden um den Kirchturm, bis er das richtige Haus fand."],
   donkey: ["Mit vereinten Kräften kam der Esel über den Pass.", "Der Esel kam über den Pass, aber nur, weil er es selbst so wollte."],
   password: ["Das Losungswort wurde erraten, und die Tür ging auf.", "Das Losungswort wollte niemandem einfallen, aber die Tür ging trotzdem auf."],
-  sheepCount: ["Die Herde wurde genau gezählt.", "Beim Schafezählen war man sich nicht ganz einig."],
+  sheepCount: ["Die Größe der Herde wurde mit Hirtenblick geschätzt.", "Beim Schafeschätzen war man sich nicht ganz einig."],
   herding: ["Die unruhige Herde wurde gemeinsam zusammengehalten.", "Die Schafe liefen davon, aber der alte Hirtenhund holte sie alle zurück."],
   choir: ["Das Halleluja klang wie aus einem Mund.", "Das Halleluja klang eher wie ein Kanon, aber die Engel freuten sich trotzdem."],
   lantern: ["Die Laterne ging von Hand zu Hand.", "Die Laterne ging von Hand zu Hand."],
@@ -275,8 +275,8 @@ export class Game {
     if (p.packed.includes(item.id)) p.packed = p.packed.filter((i) => i !== item.id);
     else {
       if (this.players.some((o) => o.id !== p.id && o.packed.includes(item.id))) throw new Error("Das hat schon jemand eingepackt.");
-      if (p.packed.length >= ITEMS_EACH) throw new Error(`Höchstens ${ITEMS_EACH} Dinge.`);
-      p.packed = [...p.packed, item.id];
+      // A full bag: the new thing replaces the oldest one.
+      p.packed = [...p.packed.slice(Math.max(0, p.packed.length - ITEMS_EACH + 1)), item.id];
       this.announce([{ text: giftLine(item.id), kind: "narrator", who: "Erzähler", mood: MOODS.gift }]);
     }
     p.items = [...p.packed];
@@ -289,7 +289,7 @@ export class Game {
     return ITEMS.map((i) => i.id).filter((i) => !taken.has(i));
   }
 
-  /** Card and two things for everyone: the story can start. */
+  /** A card and a thing for everyone: the story can start. */
   allReady() {
     return this.players.length > 0 && this.players.every((p) => p.traitId && p.packed.length === ITEMS_EACH);
   }
@@ -353,7 +353,9 @@ export class Game {
         for (const l of n.lines ?? []) await this.line(l);
         const open = openOptions(n.options, this.story);
         const v = await this.task({ control: "vote", prompt: n.prompt, ...this.labels(n.options, open), assignees: this.allIds() });
-        return { kind: "option", index: open[Number(v.result!.winner)] };
+        const index = open[Number(v.result!.winner)];
+        await this.itemMoment(n.options[index]);
+        return { kind: "option", index };
       }
       case "spotlight": {
         for (const l of n.lines ?? []) await this.line(l);
@@ -403,9 +405,28 @@ export class Game {
     };
   }
 
+  /** Who carries the item an option needs. */
+  private itemHolder(o: Option): { id: string; item: NonNullable<ReturnType<typeof itemById>> } | undefined {
+    const c = o.if;
+    const item = c && ("item" in c ? itemById(c.item) : "actorItem" in c ? itemById(c.actorItem) : undefined);
+    const holder = item && this.story.members.find((m) => m.items.includes(item.id));
+    return item && holder ? { id: holder.id, item } : undefined;
+  }
+
+  /** The group chose what someone's item can do: that person and the item get a moment on the TV. */
+  private async itemMoment(o: Option) {
+    const h = this.itemHolder(o);
+    if (!h) return;
+    this.stats.itemsUsed++;
+    this.act(h.id);
+    await this.show({ kind: "turn", id: this.nextId(), actor: h.id, prompt: resolve(o.label, this.story), item: { icon: h.item.icon, name: h.item.name } }, HUMAN_MS.turn);
+  }
+
   private tagFor(o: Option): string | undefined {
     const c = o.if;
     if (!c) return undefined;
+    const h = this.itemHolder(o);
+    if (h) return `${h.item.icon} ${h.item.name} · ${this.player(h.id).name}`;
     if ("item" in c || "actorItem" in c) return itemById("item" in c ? c.item : c.actorItem)?.name;
     if ("trait" in c) return traitById(c.trait)?.name;
     if ("actorTrait" in c) return traitName(c.actorTrait, this.member(this.story.actor!)?.roleId);
@@ -500,9 +521,10 @@ export class Game {
       }
       case "sheepCount":
         return this.tries(key, () => {
-          const sheep = 14 + Math.floor(this.rng() * 15);
-          return { control: "guess", prompt: "Wie viele Schafe sind es?", min: 1, max: 60, start: 20, answer: sheep, sheep, assignees: all };
-        }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= 1));
+          // Far too many to count: the group estimates, and five off is still good.
+          const sheep = 35 + Math.floor(this.rng() * 36);
+          return { control: "guess", prompt: "Wie viele Schafe sind es? Schätzt!", min: 1, max: 150, start: 40, answer: sheep, sheep, assignees: all };
+        }, (v) => Object.values(v.result?.values ?? {}).some((x) => Math.abs(Number(x) - v.answer!) <= 5));
       case "herding":
         // Everyone guards a side of the field; a sheep that reaches the edge is gone.
         return this.tries(key, () => ({ control: "herd", prompt: "Treibt die Schafe zurück in den Pferch!", label: "Wuff!", herd: this.makeHerd(all), assignees: all }),

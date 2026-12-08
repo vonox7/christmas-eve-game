@@ -86,7 +86,7 @@ function renderStrip(s: ClientState) {
     else if (c.actor) active.add(c.actor);
     else c.done.forEach((id) => done.add(id));
   }
-  if (s.phase === "traits") s.players.filter((p) => p.trait && p.packed.length >= 2).forEach((p) => done.add(p.id));
+  if (s.phase === "traits") s.players.filter((p) => p.trait && p.packed.length).forEach((p) => done.add(p.id));
   // One plain row of name tags: whose turn it is shows in gold, who is done gets a tick, and
   // what everyone carries.
   strip.innerHTML = s.players.map((p) => `
@@ -158,8 +158,8 @@ function setOverlay(key: string, html: string): boolean {
   if (overlay.dataset.k === key) return false;
   overlay.dataset.k = key;
   overlay.innerHTML = html;
-  // Herding has a field of its own that covers the scene, and needs the whole screen.
-  document.body.classList.toggle("herding", key.startsWith("herd"));
+  // Herding and counting have a field of their own that covers the scene, and need the whole screen.
+  document.body.classList.toggle("herding", key.startsWith("herd") || key.startsWith("sheep"));
   if (key.startsWith("herd")) fitHerdLabels();
   return true;
 }
@@ -169,7 +169,7 @@ function renderStage(s: ClientState) {
   const key = stepId(c);
   diorama.setDim(c.kind === "title" || c.kind === "lobby" ? 1 : 0.8);
   const t = c.kind === "task" ? c : c.kind === "say" ? s.lastTask : null;
-  if (t?.control === "guess" && t.sheep) setOverlay(`sheep${t.id}`, sheepFlock(t.sheep, !t.result));
+  if (t?.control === "guess" && t.sheep) setOverlay(`sheep${t.id}`, sheepFlock(t.sheep, !t.result, t.id));
   else if (t?.control === "herd" && t.herd) {
     const h = t.herd;
     const guards = h.sides.map((_, side) => t.assignees.filter((id) => h.guard[id] === side).map((id) => P[id]?.name ?? ""));
@@ -195,6 +195,7 @@ function renderStage(s: ClientState) {
     }
     case "turn": {
       const p = P[c.actor];
+      if (c.item) return show(key, "card turn", `${p ? medallion(p, "big") : ""}<h2>${esc(p?.name ?? "")}</h2><div class="used"><span>${c.item.icon}</span>${esc(c.item.name)}</div><p class="prompt">${esc(c.prompt)}</p>`);
       return show(key, "card turn", `${p ? medallion(p, "big") : ""}<h2>${esc(p?.name ?? "")}</h2><div class="role">${esc(p?.roleName ?? "")}${p?.trait ? ` · ${esc(p.trait.name)}` : ""}</div><p class="prompt">${esc(c.prompt)}</p>`);
     }
     case "dice": return show(key, `card dice ${c.success ? "ok" : "no"}`, diceHtml(c));
@@ -253,9 +254,9 @@ function lobbyHtml(s: ClientState) {
 }
 
 function traitsHtml(s: ClientState) {
-  const left = s.players.filter((p) => !p.trait || p.packed.length < 2);
+  const left = s.players.filter((p) => !p.trait || !p.packed.length);
   return `<div class="kicker">Vor der Reise</div><h1>Wer seid ihr heute?</h1>
-    <div class="join">Jeder zieht am Handy drei Karten, behält eine und packt zwei Dinge ein.<b class="plain">${left.length ? `Es fehlen noch ${left.length}` : "Alle sind bereit"}</b></div>`;
+    <div class="join">Jeder zieht am Handy drei Karten, behält eine und packt ein Ding ein.<b class="plain">${left.length ? `Es fehlen noch ${left.length}` : "Alle sind bereit"}</b></div>`;
 }
 
 const LETTERS = "ABCDEF";
@@ -322,7 +323,7 @@ function renderTask(c: TaskView) {
     }
     case "pass": return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p>${ringHtml(c)}`);
     case "guess":
-      if (c.sheep) return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict ? `${verdict}<div class="sub">Es waren ${c.answer} Schafe.</div>` : `<div class="sub">${c.done.length} von ${c.assignees.length} haben gezählt</div>`}`);
+      if (c.sheep) return show(key, "card floating-prompt", `${tries}<p class="prompt">${esc(c.prompt)}</p>${verdict ? `${verdict}<div class="sub">Es waren ${c.answer} Schafe.</div>` : `<div class="sub">${c.done.length} von ${c.assignees.length} haben geschätzt</div>`}`);
       return show(key, "card", `<p class="prompt">${esc(c.prompt)}</p><div class="answer-big">${c.result?.answer ?? "?"}</div>${c.result ? taskResultHtml(c) : wait}`);
     case "herd": {
       const h = c.herd!;
